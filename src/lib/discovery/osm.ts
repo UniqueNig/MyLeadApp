@@ -1,0 +1,245 @@
+import { createHash } from "node:crypto";
+
+import {
+  DEFAULT_OSM_NOMINATIM_URL,
+  DEFAULT_OSM_OVERPASS_URL,
+} from "@/lib/discovery/constants";
+import { getAppEnv } from "@/lib/env";
+import type { DiscoveredBusiness } from "@/lib/discovery/types";
+import { GeocodeCache } from "@/models/GeocodeCache";
+import type { NicheDocument } from "@/models/Niche";
+
+const REQUEST_TIMEOUT_MS = 25_000;
+const NOMINATIM_MIN_INTERVAL_MS = 1_000;
+const SEARCH_RADIUS_METERS = 5_000;
+
+declare global {
+  // Keep the public geocoder below its one-request-per-second application limit in dev.
+  var __fieldnoteLastNominatimRequestAt: number | undefined;
+}
+
+type Coordinates = { latitude: number; longitude: number; displayName: string };
+
+type NominatimResult = {
+  lat?: string;
+  lon?: string;
+  display_name?: string;
+};
+
+type OverpassElement = {
+  type: string;
+  id: number;
+  lat?: number;
+  lon?: number;
+  center?: { lat?: number; lon?: number };
+  tags?: Record<string, string>;
+};
+
+type OverpassResult = { elements?: OverpassElement[]; remark?: string };
+
+function normalizeLocationKey(city: string, country: string) {
+  return createHash("sha256")
+    .update(
+      `${city.trim().toLocaleLowerCase("en")}\n${country.trim().toLocaleLowerCase("en")}`,
+    )
+    .digest("hex");
+}
+
+function appUserAgent() {
+  const { APP_BASE_URL } = getAppEnv();
+  return `FieldnoteLeadOutreach/0.1 (${APP_BASE_URL ?? "http://localhost:3000"})`;
+}
+
+async function honorGeocoderRateLimit() {
+  const lastRequestAt = globalThis.__fieldnoteLastNominatimRequestAt ?? 0;
+  const waitMs = NOMINATIM_MIN_INTERVAL_MS - (Date.now() - lastRequestAt);
+  if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+  globalThis.__fieldnoteLastNominatimRequestAt = Date.now();
+}
+
+async function geocodeCity(city: string, country: string): Promise<Coordinates> {
+  const key = normalizeLocationKey(city, country);
+  const cached = await GeocodeCache.findOne({ key }).lean();
+  if (cached && Date.now() - cached.cachedAt.getTime() < 30 * 24 * 60 * 60 * 1000) {
+    return {
+      latitude: cached.latitude,
+      longitude: cached.longitude,
+      displayName: cached.displayName,
+    };
+  }
+
+  const { OSM_NOMINATIM_URL } = getAppEnv();
+  const url = new URL(OSM_NOMINATIM_URL ?? DEFAULT_OSM_NOMINATIM_URL);
+  url.searchParams.set("q", `${city}, ${country}`);
+  url.searchParams.set("format", "jsonv2");
+  url.searchParams.set("limit", "1");
+  url.searchParams.set("addressdetails", "1");
+
+  await honorGeocoderRateLimit();
+  const response = await fetch(url, {
+    headers: {
+      Accept: "application/json",
+      "User-Agent": appUserAgent(),
+    },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(
+      response.status === 429
+        ? "The public geocoder is busy. Wait a moment before searching again."
+        : "The location could not be looked up. Try a more specific city and country.",
+    );
+  }
+
+  const results = (await response.json()) as NominatimResult[];
+  const first = results[0];
+  const latitude = Number(first?.lat);
+  const longitude = Number(first?.lon);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    throw new Error(
+      "No matching city was found. Check the city and country, then try again.",
+    );
+  }
+
+  const coordinates = {
+    latitude,
+    longitude,
+    displayName: (first?.display_name ?? `${city}, ${country}`).slice(0, 500),
+  };
+  try {
+    await GeocodeCache.updateOne(
+      { key },
+      { $set: { city, country, ...coordinates, cachedAt: new Date() } },
+      { upsert: true },
+    );
+  } catch {
+    // A simultaneous search may have filled this cache entry first.
+  }
+  return coordinates;
+}
+
+function buildOverpassQuery(
+  niche: NicheDocument,
+  coordinates: Coordinates,
+  limit: number,
+) {
+  const tags = [...new Set(niche.osmTagFilters)];
+  if (tags.length === 0) {
+    throw new Error("Add OpenStreetMap tag filters to this niche before searching.");
+  }
+
+  const clauses = tags.map((filter) => {
+    const separator = filter.indexOf("=");
+    const key = filter.slice(0, separator);
+    const value = filter.slice(separator + 1);
+    return `nwr["${key}"="${value}"](around:${SEARCH_RADIUS_METERS},${coordinates.latitude},${coordinates.longitude});`;
+  });
+  const outputLimit = Math.min(500, Math.max(limit * 6, limit));
+  return `[out:json][timeout:20][maxsize:25000000];\n(${clauses.join("\n")})\nout center tags qt ${outputLimit};`;
+}
+
+function normalizeWebsite(value?: string) {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const url = new URL(candidate);
+    if (!/^https?:$/.test(url.protocol) || !url.hostname.includes(".")) return undefined;
+    return url.toString().slice(0, 2048);
+  } catch {
+    return undefined;
+  }
+}
+
+function firstTag(tags: Record<string, string>, ...keys: string[]) {
+  for (const key of keys) {
+    const value = tags[key]?.trim();
+    if (value) return value;
+  }
+  return undefined;
+}
+
+function businessFromElement(
+  element: OverpassElement,
+  country: string,
+): DiscoveredBusiness | null {
+  const tags = element.tags ?? {};
+  const companyName = firstTag(tags, "name", "brand", "operator");
+  if (!companyName) return null;
+
+  const street = [tags["addr:housenumber"], tags["addr:street"]]
+    .filter(Boolean)
+    .join(" ");
+  const locality = firstTag(
+    tags,
+    "addr:city",
+    "addr:town",
+    "addr:village",
+    "addr:suburb",
+  );
+  const postcode = firstTag(tags, "addr:postcode");
+  const address = [street, postcode].filter(Boolean).join(", ");
+
+  return {
+    placeId: `osm:${element.type}:${element.id}`,
+    companyName: companyName.slice(0, 160),
+    website: normalizeWebsite(firstTag(tags, "website", "contact:website", "url")),
+    address: address ? address.slice(0, 240) : undefined,
+    city: locality?.slice(0, 120),
+    country,
+    phone: firstTag(tags, "phone", "contact:phone")?.slice(0, 60),
+  };
+}
+
+export async function searchOpenStreetMap(
+  niche: NicheDocument,
+  city: string,
+  country: string,
+  maxResults: number,
+) {
+  const coordinates = await geocodeCity(city, country);
+  const { OSM_OVERPASS_URL } = getAppEnv();
+  const endpoint = OSM_OVERPASS_URL ?? DEFAULT_OSM_OVERPASS_URL;
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+      "User-Agent": appUserAgent(),
+    },
+    body: new URLSearchParams({
+      data: buildOverpassQuery(niche, coordinates, maxResults),
+    }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    cache: "no-store",
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      response.status === 429 || response.status === 504
+        ? "OpenStreetMap search is busy right now. Wait a little and retry."
+        : "OpenStreetMap search is unavailable. Try again shortly.",
+    );
+  }
+
+  const result = (await response.json()) as OverpassResult;
+  if (result.remark) {
+    throw new Error(
+      "The map search reached a public-service limit. Wait before trying again.",
+    );
+  }
+
+  const unique = new Map<string, DiscoveredBusiness>();
+  for (const element of result.elements ?? []) {
+    const business = businessFromElement(element, country);
+    if (business) unique.set(business.placeId, business);
+    if (unique.size >= maxResults) break;
+  }
+
+  return {
+    businesses: [...unique.values()],
+    searchedLocation: coordinates.displayName,
+  };
+}

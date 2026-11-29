@@ -1,0 +1,294 @@
+import mongoose from "mongoose";
+
+import { isLeadSuppressed } from "@/lib/compliance/suppression";
+import { issueUnsubscribeToken } from "@/lib/compliance/unsubscribe";
+import { getAppEnv } from "@/lib/env";
+import {
+  draftBriefFromLead,
+  finalizeEmailDraftCopy,
+  finalizeFollowUpDraftCopy,
+  generateEmailDraftCopy,
+  generateFollowUpDraftCopy,
+} from "@/lib/drafts/generate";
+import { isDuplicateKeyError } from "@/lib/leads/errors";
+import { escapeRegex } from "@/lib/leads/normalize";
+import { EmailDraft } from "@/models/EmailDraft";
+import { Lead } from "@/models/Lead";
+import { Niche } from "@/models/Niche";
+import { UnsubscribeToken } from "@/models/UnsubscribeToken";
+import { SentEmail } from "@/models/SentEmail";
+import { WorkspaceSettings } from "@/models/WorkspaceSettings";
+
+export class DraftRuleError extends Error {
+  status: number;
+
+  constructor(message: string, status = 400) {
+    super(message);
+    this.name = "DraftRuleError";
+    this.status = status;
+  }
+}
+
+export async function createInitialDraftForLead(leadId: string, baseUrl: string) {
+  if (!mongoose.isValidObjectId(leadId)) {
+    throw new DraftRuleError("Lead not found.", 404);
+  }
+
+  const lead = await Lead.findById(leadId);
+  if (!lead) throw new DraftRuleError("Lead not found.", 404);
+
+  const activeDraft = await EmailDraft.findOne({
+    leadId: lead._id,
+    sequenceStep: 0,
+    status: { $in: ["pending", "approved", "scheduled", "sent"] },
+  }).sort({ version: -1 });
+  if (activeDraft) {
+    if (activeDraft.status === "pending") {
+      return { draft: activeDraft, alreadyExists: true };
+    }
+    throw new DraftRuleError("This lead already has an active initial email.", 409);
+  }
+
+  if (!lead.email) throw new DraftRuleError("Add a published business email first.");
+  if (lead.emailStatus !== "valid") {
+    throw new DraftRuleError("Run the email checks and confirm the address is valid.");
+  }
+  if (!lead.emailSourceUrl || !lead.emailFoundAt) {
+    throw new DraftRuleError(
+      "Add or discover the public page where this email appears before drafting.",
+    );
+  }
+  if (await isLeadSuppressed({ email: lead.email, domain: lead.domain })) {
+    throw new DraftRuleError(
+      "This address or business domain is on the suppression list.",
+      409,
+    );
+  }
+  if (!["new", "qualified", "drafted"].includes(lead.status)) {
+    throw new DraftRuleError(
+      "This lead has already advanced beyond initial outreach.",
+      409,
+    );
+  }
+
+  const settings = await WorkspaceSettings.findOne({ key: "owner" });
+  if (!settings) {
+    throw new DraftRuleError("Complete your sender profile in Settings before drafting.");
+  }
+  if (
+    !settings.senderName ||
+    !settings.senderRole ||
+    !settings.portfolioUrl ||
+    !settings.offerDescription ||
+    !settings.postalAddress
+  ) {
+    throw new DraftRuleError(
+      "Complete your sender identity, offer, portfolio, and postal address in Settings.",
+    );
+  }
+  if (lead.score < settings.scoreThreshold) {
+    throw new DraftRuleError(
+      `This lead is below your configured score threshold of ${settings.scoreThreshold}.`,
+    );
+  }
+  if (
+    !lead.needSignals.some((signal) => signal.value && signal.evidence?.trim()) &&
+    !lead.websiteSnapshot?.trim()
+  ) {
+    throw new DraftRuleError(
+      "Run website research first to collect a real public observation.",
+    );
+  }
+
+  const niche = lead.niche
+    ? await Niche.findOne({
+        name: new RegExp(`^${escapeRegex(lead.niche)}$`, "i"),
+        active: true,
+      })
+    : null;
+  if (!niche?.pitchAngles.length) {
+    throw new DraftRuleError("Choose an active niche with at least one pitch angle.");
+  }
+
+  const lastDraft = await EmailDraft.findOne({ leadId: lead._id, sequenceStep: 0 }).sort({
+    version: -1,
+  });
+  const version = (lastDraft?.version ?? 0) + 1;
+  const pitchAngle = niche.pitchAngles[(version - 1) % niche.pitchAngles.length];
+  const brief = draftBriefFromLead({
+    companyName: lead.companyName,
+    contactName: lead.contactName,
+    niche: niche.name,
+    city: lead.city,
+    country: lead.country,
+    needSignals: lead.needSignals,
+    websiteSnapshot: lead.websiteSnapshot,
+    sender: settings,
+    pitchAngle,
+    pitchAngles: niche.pitchAngles,
+  });
+  const env = getAppEnv();
+  const copyCore = await generateEmailDraftCopy(brief, env);
+  const unsubscribe = await issueUnsubscribeToken(
+    lead,
+    baseUrl || env.APP_BASE_URL || "http://localhost:3000",
+  );
+
+  let draftCreated = false;
+  try {
+    const copy = finalizeEmailDraftCopy(copyCore, brief, unsubscribe.url);
+    const draft = await EmailDraft.create({
+      leadId: lead._id,
+      sequenceStep: 0,
+      version,
+      subject: copy.subject,
+      body: copy.body,
+      personalizationNote: copy.personalizationNote,
+      model: copy.model,
+      status: "pending",
+      editedByOwner: false,
+      generatedAt: new Date(),
+    });
+    draftCreated = true;
+    lead.status = "drafted";
+    await lead.save();
+    return { draft, alreadyExists: false };
+  } catch (error) {
+    if (!draftCreated) await UnsubscribeToken.deleteOne({ _id: unsubscribe.tokenId });
+    if (isDuplicateKeyError(error)) {
+      const concurrentlyCreated = await EmailDraft.findOne({
+        leadId: lead._id,
+        sequenceStep: 0,
+        status: { $in: ["pending", "approved", "scheduled", "sent"] },
+      }).sort({ version: -1 });
+      if (concurrentlyCreated?.status === "pending") {
+        return { draft: concurrentlyCreated, alreadyExists: true };
+      }
+      throw new DraftRuleError("This lead already has an active initial email.", 409);
+    }
+    throw error;
+  }
+}
+
+export async function createFollowUpDraftForLead(
+  leadId: string,
+  sequenceStep: 1 | 2,
+  baseUrl: string,
+) {
+  if (!mongoose.isValidObjectId(leadId)) throw new DraftRuleError("Lead not found.", 404);
+
+  const lead = await Lead.findById(leadId);
+  if (!lead) throw new DraftRuleError("Lead not found.", 404);
+  const settings = await WorkspaceSettings.findOne({ key: "owner" });
+  if (!settings?.followUpsEnabled) {
+    throw new DraftRuleError("Follow-up drafts are disabled in Settings.", 409);
+  }
+  if (lead.status !== "sent" || !lead.email || lead.emailStatus !== "valid") {
+    throw new DraftRuleError(
+      "Only a lead with a successfully sent initial email can receive a follow-up.",
+      409,
+    );
+  }
+  if (!lead.emailSourceUrl || !lead.emailFoundAt) {
+    throw new DraftRuleError(
+      "The current email must still have a public source page.",
+      409,
+    );
+  }
+  if (await isLeadSuppressed({ email: lead.email, domain: lead.domain })) {
+    throw new DraftRuleError(
+      "This address or business domain is on the suppression list.",
+      409,
+    );
+  }
+
+  const [priorMessages, initialSend, initialDraft] = await Promise.all([
+    SentEmail.find({ leadId: lead._id }).sort({ sequenceStep: 1 }).lean(),
+    SentEmail.findOne({
+      leadId: lead._id,
+      sequenceStep: 0,
+      status: { $in: ["sent", "delivered"] },
+      sentAt: { $exists: true },
+    }).sort({ sentAt: 1 }),
+    EmailDraft.findOne({ leadId: lead._id, sequenceStep: 0, status: "sent" }).sort({
+      version: -1,
+    }),
+  ]);
+  if (!initialSend || !initialDraft) {
+    throw new DraftRuleError("The initial email has not been confirmed as sent.", 409);
+  }
+  if (
+    priorMessages.some(
+      (message) =>
+        message.repliedAt ||
+        message.bouncedAt ||
+        message.complainedAt ||
+        message.unsubscribedAt,
+    )
+  ) {
+    throw new DraftRuleError(
+      "A reply or delivery stop has closed this follow-up sequence.",
+      409,
+    );
+  }
+  if (sequenceStep === 2) {
+    const priorFollowUp = priorMessages.find(
+      (message) =>
+        message.sequenceStep === 1 && ["sent", "delivered"].includes(message.status),
+    );
+    if (!priorFollowUp?.sentAt) {
+      throw new DraftRuleError(
+        "The first follow-up must be sent before drafting the second.",
+        409,
+      );
+    }
+  }
+  if (await EmailDraft.exists({ leadId: lead._id, sequenceStep })) {
+    throw new DraftRuleError("A draft for this follow-up step already exists.", 409);
+  }
+
+  const unsubscribe = await issueUnsubscribeToken(
+    lead,
+    baseUrl || getAppEnv().APP_BASE_URL || "http://localhost:3000",
+  );
+  let draftCreated = false;
+  try {
+    const copyCore = await generateFollowUpDraftCopy(
+      {
+        companyName: lead.companyName,
+        contactName: lead.contactName,
+        sequenceStep,
+        initialSubject: initialDraft.subject,
+        initialObservation: initialDraft.personalizationNote,
+      },
+      getAppEnv(),
+    );
+    const initialWordCount = initialDraft.body.trim().split(/\s+/).filter(Boolean).length;
+    const copy = finalizeFollowUpDraftCopy(
+      copyCore,
+      settings,
+      unsubscribe.url,
+      initialWordCount,
+    );
+    const draft = await EmailDraft.create({
+      leadId: lead._id,
+      sequenceStep,
+      version: 1,
+      subject: copy.subject,
+      body: copy.body,
+      personalizationNote: copy.personalizationNote,
+      model: copy.model,
+      status: "pending",
+      editedByOwner: false,
+      generatedAt: new Date(),
+    });
+    draftCreated = true;
+    return { draft, alreadyExists: false };
+  } catch (error) {
+    if (!draftCreated) await UnsubscribeToken.deleteOne({ _id: unsubscribe.tokenId });
+    if (isDuplicateKeyError(error)) {
+      throw new DraftRuleError("A draft for this follow-up step already exists.", 409);
+    }
+    throw error;
+  }
+}

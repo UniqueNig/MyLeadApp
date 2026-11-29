@@ -1,0 +1,119 @@
+import mongoose from "mongoose";
+
+import {
+  EMAIL_STATUSES,
+  EMAIL_TYPES,
+  LEAD_STATUSES,
+  type LeadEmailStatus,
+  type LeadEmailType,
+  type LeadStatus,
+} from "@/lib/leads/constants";
+
+export type NeedSignal = {
+  key: string;
+  value: boolean;
+  evidence?: string;
+};
+
+export interface LeadDocument extends mongoose.Document {
+  companyName: string;
+  website?: string;
+  domain?: string;
+  placeId?: string;
+  niche?: string;
+  address?: string;
+  city?: string;
+  country?: string;
+  phone?: string;
+  rating?: number;
+  reviewCount?: number;
+  contactName?: string;
+  contactRole?: string;
+  email?: string;
+  emailType?: LeadEmailType;
+  emailSourceUrl?: string;
+  emailFoundAt?: Date;
+  emailStatus: LeadEmailStatus;
+  needSignals: NeedSignal[];
+  websiteSnapshot?: string;
+  detectedTools: string[];
+  source?: string;
+  enrichedAt?: Date;
+  score: number;
+  status: LeadStatus;
+  regionFlags: string[];
+  nextActionAt?: Date;
+  notes?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const NeedSignalSchema = new mongoose.Schema<NeedSignal>(
+  {
+    key: { type: String, required: true, trim: true, maxlength: 100 },
+    value: { type: Boolean, required: true },
+    evidence: { type: String, trim: true, maxlength: 500 },
+  },
+  { _id: false },
+);
+
+const LeadSchema = new mongoose.Schema<LeadDocument>(
+  {
+    companyName: { type: String, required: true, trim: true, maxlength: 160 },
+    website: { type: String, trim: true, maxlength: 2048 },
+    domain: { type: String, trim: true, lowercase: true },
+    placeId: { type: String, trim: true },
+    niche: { type: String, trim: true, maxlength: 120 },
+    address: { type: String, trim: true, maxlength: 240 },
+    city: { type: String, trim: true, maxlength: 120 },
+    country: { type: String, trim: true, maxlength: 120 },
+    phone: { type: String, trim: true, maxlength: 60 },
+    rating: { type: Number, min: 0, max: 5 },
+    reviewCount: { type: Number, min: 0 },
+    contactName: { type: String, trim: true, maxlength: 120 },
+    contactRole: { type: String, trim: true, maxlength: 120 },
+    email: { type: String, trim: true, lowercase: true, maxlength: 254 },
+    emailType: { type: String, enum: EMAIL_TYPES },
+    emailSourceUrl: { type: String, trim: true, maxlength: 2048 },
+    emailFoundAt: { type: Date },
+    emailStatus: {
+      type: String,
+      enum: EMAIL_STATUSES,
+      default: "unverified",
+      required: true,
+    },
+    needSignals: { type: [NeedSignalSchema], default: [] },
+    websiteSnapshot: { type: String, maxlength: 4000 },
+    detectedTools: { type: [String], default: [] },
+    source: { type: String, trim: true, maxlength: 80 },
+    enrichedAt: { type: Date },
+    score: { type: Number, min: 0, max: 100, default: 0, required: true },
+    status: {
+      type: String,
+      enum: LEAD_STATUSES,
+      default: "new",
+      required: true,
+    },
+    regionFlags: { type: [String], default: [] },
+    nextActionAt: { type: Date },
+    notes: { type: String, trim: true, maxlength: 4000 },
+  },
+  { timestamps: true },
+);
+
+LeadSchema.index(
+  { domain: 1 },
+  { unique: true, sparse: true, name: "lead_domain_unique" },
+);
+LeadSchema.index(
+  { placeId: 1 },
+  { unique: true, sparse: true, name: "lead_place_id_unique" },
+);
+LeadSchema.index({ status: 1, createdAt: -1 });
+LeadSchema.index({ score: -1 });
+LeadSchema.index({ email: 1 });
+LeadSchema.index({ nextActionAt: 1 });
+
+export const Lead =
+  (mongoose.models.Lead as mongoose.Model<LeadDocument> | undefined) ??
+  mongoose.model<LeadDocument>("Lead", LeadSchema);

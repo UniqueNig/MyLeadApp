@@ -1,0 +1,30 @@
+name: Fieldnote daily preparation
+
+on:
+  schedule:
+    - cron: "17 7 * * 1-5"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Call the daily preparation endpoint
+        shell: bash
+        env:
+          APP_BASE_URL: ${{ secrets.FIELDNOTE_APP_BASE_URL }}
+          CRON_SECRET: ${{ secrets.FIELDNOTE_CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          : "${APP_BASE_URL:?Add the FIELDNOTE_APP_BASE_URL repository secret}"
+          : "${CRON_SECRET:?Add the FIELDNOTE_CRON_SECRET repository secret}"
+          case "$APP_BASE_URL" in
+            https://*) ;;
+            *) echo "FIELDNOTE_APP_BASE_URL must start with https://" >&2; exit 1 ;;
+          esac
+          curl --fail --silent --show-error --output /dev/null --max-time 840 \
+            --request POST "${APP_BASE_URL%/}/api/cron/daily" \
+            --header "Authorization: Bearer ${CRON_SECRET}"

@@ -1,0 +1,319 @@
+import { randomUUID } from "node:crypto";
+
+import { connectToDatabase } from "@/lib/db";
+import { createInitialDraftForLead } from "@/lib/drafts/create";
+import { queueDueFollowUps } from "@/lib/followups/daily";
+import { sendDailySummaryEmail } from "@/lib/automation/summary-email";
+import {
+  discoverAndImportBusinesses,
+  findBacklogForTarget,
+} from "@/lib/discovery/run-search";
+import { enrichLeadDocument } from "@/lib/enrichment/run";
+import { verifyLeadDocument } from "@/lib/email/verify-lead";
+import { DailyAutomationState } from "@/models/DailyAutomationState";
+import { EmailDraft } from "@/models/EmailDraft";
+import { Lead } from "@/models/Lead";
+import { Niche } from "@/models/Niche";
+import type { NicheDocument } from "@/models/Niche";
+import { SearchProfile } from "@/models/SearchProfile";
+import { SentEmail } from "@/models/SentEmail";
+import { localDayRange } from "@/lib/sending/time";
+import type { SummaryEmailStatus } from "@/models/DailyAutomationState";
+
+const OWNER_TIME_ZONE = "Africa/Lagos";
+const QUEUE_TARGET = 25;
+const MAX_SEARCH_RESULTS = 10;
+const MAX_LEADS_TO_PROCESS = 8;
+const LEASE_DURATION_MS = 15 * 60 * 1000;
+
+type DailySummary = {
+  profileName?: string;
+  searched: number;
+  imported: number;
+  enriched: number;
+  verified: number;
+  draftsCreated: number;
+  followUpsCreated: number;
+  approvedWaiting: number;
+  replies: number;
+  bounces: number;
+  summaryEmailStatus: SummaryEmailStatus;
+  summaryEmailError?: string;
+  failedLeads: number;
+  pendingBefore: number;
+  pendingAfter: number;
+  skippedReason?: string;
+};
+
+function localDayKey(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: OWNER_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+async function acquireDailyLease(day: string) {
+  const current = await DailyAutomationState.findOne({ key: "daily" }).lean();
+  if (current?.lastRunDay === day) return { status: "already_ran" as const };
+
+  const lockId = randomUUID();
+  const now = new Date();
+  try {
+    const state = await DailyAutomationState.findOneAndUpdate(
+      {
+        key: "daily",
+        $and: [
+          { $or: [{ lockUntil: { $exists: false } }, { lockUntil: { $lte: now } }] },
+          { $or: [{ lastRunDay: { $exists: false } }, { lastRunDay: { $ne: day } }] },
+        ],
+      },
+      {
+        $set: { lockId, lockUntil: new Date(now.getTime() + LEASE_DURATION_MS) },
+        $setOnInsert: { key: "daily" },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    );
+    return state?.lockId === lockId
+      ? { status: "acquired" as const, lockId }
+      : { status: "already_running" as const };
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      Number((error as { code?: unknown }).code) === 11000
+    ) {
+      const latest = await DailyAutomationState.findOne({ key: "daily" }).lean();
+      return latest?.lastRunDay === day
+        ? { status: "already_ran" as const }
+        : { status: "already_running" as const };
+    }
+    throw error;
+  }
+}
+
+async function finishDailyLease(
+  lockId: string,
+  day: string,
+  input:
+    | { outcome: "completed" | "skipped"; summary: DailySummary }
+    | { outcome: "failed"; error: string },
+) {
+  const update =
+    input.outcome === "failed"
+      ? {
+          $set: {
+            lastRunAt: new Date(),
+            lastOutcome: input.outcome,
+            lastError: input.error,
+          },
+          $unset: { lockId: 1, lockUntil: 1 },
+        }
+      : {
+          $set: {
+            lastRunAt: new Date(),
+            lastRunDay: day,
+            lastOutcome: input.outcome,
+            lastSummary: input.summary,
+          },
+          $unset: { lockId: 1, lockUntil: 1, lastError: 1 },
+        };
+  await DailyAutomationState.updateOne({ key: "daily", lockId }, update);
+}
+
+async function pickNextTarget() {
+  const profiles = await SearchProfile.find({ active: true }).sort({
+    lastRunAt: 1,
+    _id: 1,
+  });
+  for (const profile of profiles) {
+    if (!profile.nicheIds.length || !profile.cities.length) continue;
+    const startingIndex = profile.nextNicheIndex % profile.nicheIds.length;
+    let niche: NicheDocument | null = null;
+    let selectedNicheIndex = startingIndex;
+    for (let offset = 0; offset < profile.nicheIds.length; offset += 1) {
+      const index = (startingIndex + offset) % profile.nicheIds.length;
+      niche = await Niche.findOne({ _id: profile.nicheIds[index], active: true });
+      if (niche) {
+        selectedNicheIndex = index;
+        break;
+      }
+    }
+    if (!niche) continue;
+
+    const cityIndex = profile.nextCityIndex % profile.cities.length;
+    const city = profile.cities[cityIndex];
+    if (!city) continue;
+    return { profile, niche, city, selectedNicheIndex, cityIndex };
+  }
+  return null;
+}
+
+async function processLead(leadId: string, baseUrl: string) {
+  const lead = await Lead.findById(leadId);
+  if (!lead) return { enriched: 0, verified: 0, drafted: 0 };
+  let enriched = 0;
+  let verified = 0;
+
+  const needsResearch =
+    !lead.enrichedAt || Date.now() - lead.enrichedAt.getTime() > 30 * 24 * 60 * 60 * 1000;
+  if (needsResearch) {
+    await enrichLeadDocument(lead);
+    enriched = 1;
+  }
+
+  if (
+    lead.email &&
+    lead.emailSourceUrl &&
+    lead.emailFoundAt &&
+    lead.emailStatus !== "valid"
+  ) {
+    await verifyLeadDocument(lead);
+    verified = 1;
+  }
+
+  if (!lead.email || lead.emailStatus !== "valid") {
+    return { enriched, verified, drafted: 0 };
+  }
+  const result = await createInitialDraftForLead(lead._id.toString(), baseUrl);
+  return { enriched, verified, drafted: result.alreadyExists ? 0 : 1 };
+}
+
+async function executeDailyRun(baseUrl: string): Promise<DailySummary> {
+  const pendingBefore = await EmailDraft.countDocuments({
+    status: "pending",
+  });
+  const summary: DailySummary = {
+    searched: 0,
+    imported: 0,
+    enriched: 0,
+    verified: 0,
+    draftsCreated: 0,
+    followUpsCreated: 0,
+    approvedWaiting: 0,
+    replies: 0,
+    bounces: 0,
+    summaryEmailStatus: "not_configured",
+    failedLeads: 0,
+    pendingBefore,
+    pendingAfter: pendingBefore,
+  };
+  summary.followUpsCreated = await queueDueFollowUps(
+    baseUrl,
+    Math.max(0, QUEUE_TARGET - pendingBefore),
+  );
+  summary.pendingAfter = await EmailDraft.countDocuments({ status: "pending" });
+  if (summary.pendingAfter >= QUEUE_TARGET) {
+    summary.skippedReason = "The review queue is already full.";
+    return finalizeSummary(summary);
+  }
+
+  const target = await pickNextTarget();
+  if (!target) {
+    summary.skippedReason =
+      "No active saved search profile with an active niche was found.";
+    return finalizeSummary(summary);
+  }
+  summary.profileName = target.profile.name;
+
+  const discovery = await discoverAndImportBusinesses({
+    niche: target.niche,
+    city: target.city,
+    country: target.profile.country,
+    maxResults: MAX_SEARCH_RESULTS,
+  });
+  summary.searched = discovery.searched;
+  summary.imported = discovery.imported;
+
+  target.profile.lastRunAt = new Date();
+  target.profile.nextNicheIndex =
+    (target.selectedNicheIndex + 1) % target.profile.nicheIds.length;
+  target.profile.nextCityIndex = (target.cityIndex + 1) % target.profile.cities.length;
+  await target.profile.save();
+
+  const backlog = await findBacklogForTarget({
+    niche: target.niche.name,
+    city: target.city,
+    country: target.profile.country,
+    limit: MAX_LEADS_TO_PROCESS,
+  });
+  const candidateIds = [
+    ...new Set([...discovery.leads, ...backlog].map((lead) => lead._id.toString())),
+  ].slice(0, MAX_LEADS_TO_PROCESS);
+
+  for (const leadId of candidateIds) {
+    const currentPending = await EmailDraft.countDocuments({
+      status: "pending",
+    });
+    if (currentPending >= QUEUE_TARGET) break;
+    try {
+      const result = await processLead(leadId, baseUrl);
+      summary.enriched += result.enriched;
+      summary.verified += result.verified;
+      summary.draftsCreated += result.drafted;
+    } catch {
+      summary.failedLeads += 1;
+    }
+  }
+
+  return finalizeSummary(summary);
+}
+
+async function finalizeSummary(summary: DailySummary) {
+  const now = new Date();
+  const day = localDayRange(now, OWNER_TIME_ZONE);
+  const [pending, approved, replies, bounces] = await Promise.all([
+    EmailDraft.countDocuments({ status: "pending" }),
+    EmailDraft.countDocuments({ status: { $in: ["approved", "scheduled"] } }),
+    SentEmail.countDocuments({ repliedAt: { $gte: day.start, $lt: day.end } }),
+    SentEmail.countDocuments({ bouncedAt: { $gte: day.start, $lt: day.end } }),
+  ]);
+  summary.pendingAfter = pending;
+  summary.approvedWaiting = approved;
+  summary.replies = replies;
+  summary.bounces = bounces;
+  return summary;
+}
+
+export async function runDailyAutomation(baseUrl: string) {
+  await connectToDatabase();
+  const day = localDayKey();
+  const lease = await acquireDailyLease(day);
+  if (lease.status !== "acquired") {
+    if (lease.status === "already_ran") {
+      const state = await DailyAutomationState.findOne({
+        key: "daily",
+        lastRunDay: day,
+      });
+      if (state?.lastSummary && state.lastSummary.summaryEmailStatus !== "sent") {
+        const email = await sendDailySummaryEmail(day, state.lastSummary);
+        state.lastSummary.summaryEmailStatus = email.status;
+        state.lastSummary.summaryEmailError =
+          email.status === "failed" ? email.error : undefined;
+        await state.save();
+      }
+    }
+    return { status: lease.status } as const;
+  }
+
+  try {
+    const summary = await executeDailyRun(baseUrl);
+    const email = await sendDailySummaryEmail(day, summary);
+    summary.summaryEmailStatus = email.status;
+    if (email.status === "failed") summary.summaryEmailError = email.error;
+    const outcome = summary.skippedReason ? "skipped" : "completed";
+    await finishDailyLease(lease.lockId, day, { outcome, summary });
+    return { status: outcome, summary } as const;
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message.slice(0, 480)
+        : "Daily lead preparation failed.";
+    await finishDailyLease(lease.lockId, day, { outcome: "failed", error: message });
+    throw error;
+  }
+}

@@ -1,0 +1,192 @@
+import Link from "next/link";
+import { connection } from "next/server";
+import type { FilterQuery } from "mongoose";
+
+import { LeadToolbar } from "@/components/leads/lead-toolbar";
+import { connectToDatabase } from "@/lib/db";
+import {
+  LEAD_STATUSES,
+  LEAD_STATUS_LABELS,
+  type LeadStatus,
+} from "@/lib/leads/constants";
+import { escapeRegex } from "@/lib/leads/normalize";
+import { serializeLead } from "@/lib/leads/serialize";
+import { leadListQuerySchema } from "@/lib/leads/validation";
+import { Lead, type LeadDocument } from "@/models/Lead";
+
+type PageProps = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
+function one(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(value));
+}
+
+export default async function LeadsPage({ searchParams }: PageProps) {
+  await connection();
+  const params = await searchParams;
+  const parsedFilters = leadListQuerySchema.safeParse({
+    q: one(params.q),
+    status: one(params.status),
+  });
+  const query = parsedFilters.success ? (parsedFilters.data.q ?? "") : "";
+  const status = parsedFilters.success ? (parsedFilters.data.status ?? "") : "";
+  const filter: FilterQuery<LeadDocument> = {};
+  if (status) filter.status = status;
+  if (query) {
+    const search = new RegExp(escapeRegex(query), "i");
+    filter.$or = [
+      { companyName: search },
+      { contactName: search },
+      { email: search },
+      { domain: search },
+      { niche: search },
+      { city: search },
+      { country: search },
+    ];
+  }
+
+  let leads = [] as ReturnType<typeof serializeLead>[];
+  let total = 0;
+  let loadError = false;
+  try {
+    await connectToDatabase();
+    const [documents, count] = await Promise.all([
+      Lead.find(filter).sort({ createdAt: -1 }).limit(100),
+      Lead.countDocuments(filter),
+    ]);
+    leads = documents.map(serializeLead);
+    total = count;
+  } catch {
+    loadError = true;
+  }
+
+  return (
+    <div className="leads-page">
+      <div className="leads-heading-row">
+        <div>
+          <p className="eyebrow">YOUR BUSINESS PIPELINE</p>
+          <h1>
+            Leads<span className="heading-period">.</span>
+          </h1>
+          <p className="page-subtitle">
+            Keep every promising business and conversation in one place.
+          </p>
+        </div>
+        <div className="leads-heading-mark" aria-hidden="true">
+          ◉
+        </div>
+      </div>
+
+      <LeadToolbar query={query} status={status as LeadStatus | ""} />
+
+      {loadError ? (
+        <div className="leads-error-panel" role="alert">
+          <strong>Your leads could not be loaded.</strong>
+          <p>Check the database connection and try refreshing the page.</p>
+        </div>
+      ) : (
+        <>
+          {!parsedFilters.success ? (
+            <p className="filter-error" role="status">
+              One of those filters wasn’t recognized. Showing all leads.
+            </p>
+          ) : null}
+          <div className="leads-list-heading">
+            <p>
+              <strong>{total}</strong> {total === 1 ? "business" : "businesses"}
+              {query || status ? " match these filters" : " saved"}
+              {total > leads.length ? ` · showing the first ${leads.length}` : ""}
+            </p>
+            <span>Domains are kept unique</span>
+          </div>
+
+          {leads.length > 0 ? (
+            <div className="lead-list">
+              <div className="lead-list-header" aria-hidden="true">
+                <span>COMPANY</span>
+                <span>NICHE</span>
+                <span>LOCATION</span>
+                <span>EMAIL</span>
+                <span>STATUS</span>
+                <span>ADDED</span>
+              </div>
+              {leads.map((lead) => (
+                <Link className="lead-row" href={`/leads/${lead._id}`} key={lead._id}>
+                  <div className="lead-company-cell">
+                    <span className="lead-company-avatar" aria-hidden="true">
+                      {lead.companyName.trim().charAt(0).toUpperCase()}
+                    </span>
+                    <span className="lead-company-copy">
+                      <strong>{lead.companyName}</strong>
+                      <small>{lead.domain ?? lead.website ?? "Website not added"}</small>
+                    </span>
+                  </div>
+                  <span className="lead-niche-cell">{lead.niche || "Uncategorized"}</span>
+                  <span className="lead-location-cell">
+                    {[lead.city, lead.country].filter(Boolean).join(", ") || "Not added"}
+                  </span>
+                  <span className="lead-email-cell">
+                    <strong>{lead.email || "No email added"}</strong>
+                    {lead.email ? <small>{lead.emailStatus}</small> : null}
+                  </span>
+                  <span className={`lead-status-pill status-${lead.status}`}>
+                    {LEAD_STATUS_LABELS[lead.status]}
+                  </span>
+                  <time className="lead-added-cell" dateTime={lead.createdAt}>
+                    {formatDate(lead.createdAt)}
+                  </time>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <section className="leads-empty-state">
+              <div className="empty-state-mark" aria-hidden="true">
+                ✳
+              </div>
+              <p className="eyebrow">A GOOD PLACE TO BEGIN</p>
+              <h2>
+                {query || status
+                  ? "No leads match those filters"
+                  : "Your lead list is clear"}
+              </h2>
+              <p>
+                {query || status
+                  ? "Try a different search or clear the filters to see all saved leads."
+                  : "Add a business you already know or import a small CSV to start your pipeline."}
+              </p>
+              <div className="empty-state-actions">
+                {query || status ? (
+                  <Link className="button-secondary" href="/leads">
+                    Clear filters
+                  </Link>
+                ) : null}
+                <Link className="button-primary" href="/leads/new">
+                  <span aria-hidden="true">＋</span> Add a lead
+                </Link>
+              </div>
+            </section>
+          )}
+
+          <div className="lead-status-legend">
+            <span>Pipeline status:</span>
+            {LEAD_STATUSES.slice(0, 5).map((item) => (
+              <span className={`legend-status status-${item}`} key={item}>
+                <i /> {LEAD_STATUS_LABELS[item]}
+              </span>
+            ))}
+            <span className="legend-more">and more as conversations progress</span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
