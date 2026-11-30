@@ -12,7 +12,8 @@
     "lint": "eslint",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "owner:password": "node scripts/set-owner-password.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

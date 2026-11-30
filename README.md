@@ -114,22 +114,15 @@ After signing in, open **Leads** and check these flows with a few business recor
 2. Install packages: `npm install`.
 3. Copy `.env.example` to `.env.local`.
 4. Create a free MongoDB Atlas M0 cluster and set `MONGODB_URI` to its connection string. Allow your development IP in Atlas Network Access.
-5. Generate a bcrypt hash for your owner password in a local Node session:
-
-   ```js
-   const bcrypt = require("bcryptjs");
-   bcrypt.hashSync("your-long-private-password", 12);
-   ```
-
-   Put the returned hash in `AUTH_PASSWORD_HASH`. In `.env.local`, escape each dollar sign as `\$` because Next.js expands `$` references in environment files. For example, a bcrypt hash should be stored with its dollar signs escaped. Do not store the plain password in `.env.local`.
-
-6. Set `SESSION_SECRET` to a private random string of at least 32 characters. In PowerShell, generate one with:
+5. Set `SESSION_SECRET` to a private random string of at least 32 characters. In PowerShell, generate one with:
 
    ```powershell
    [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
    ```
 
-7. Start the app with `npm run dev`, then open `http://localhost:3000`.
+6. Start the app with `npm run dev`, then open `http://localhost:3000`.
+
+7. Set or change the owner password by running `npm run owner:password` in a local interactive terminal. The script prompts for the password twice without echoing it, hashes it with bcrypt, and stores only the hash in the MongoDB `owner_credentials` collection. It reads `MONGODB_URI` from `.env.local`; make sure this is the same database used by Render. Use a password between 12 and 72 UTF-8 bytes. The plain password is never added to an environment file or sent to Render as an environment variable.
 
 The app keeps private values in `.env.local`, which is ignored by git. Never commit integration keys or session secrets. `/api/health` reports whether MongoDB is configured and reachable; it does not reveal connection details.
 
@@ -152,7 +145,7 @@ Set `OSM_NOMINATIM_URL` or `OSM_OVERPASS_URL` to another compatible endpoint if 
 
 ## Environment variables
 
-See `.env.example`. The foundation uses `MONGODB_URI`, `AUTH_PASSWORD_HASH`, and `SESSION_SECRET`; the hosted daily and send schedulers use `CRON_SECRET`. Sending also requires `RESEND_API_KEY`, `RESEND_FROM_EMAIL` on a verified sender domain, `RESEND_WEBHOOK_SECRET`, a public HTTPS `APP_BASE_URL`, and a reply-to inbox in Settings (or `REPLY_TO_EMAIL`). Configure the Resend webhook URL as `https://<your-app-host>/api/webhooks/resend` and subscribe to `email.sent`, `email.delivered`, `email.bounced`, `email.complained`, and `email.failed`. Discovery can override the public endpoints with `OSM_NOMINATIM_URL` and `OSM_OVERPASS_URL`. Set `AI_PROVIDER=gemini` or `AI_PROVIDER=anthropic`, `AI_API_KEY`, and `AI_MODEL` only if you choose to use an external provider; `template` is the default. A third-party email-verification key is optional and is not used by the current built-in checks. Integration keys remain server-side.
+See `.env.example`. The foundation uses `MONGODB_URI` and `SESSION_SECRET`; the bcrypt owner-password hash is stored in MongoDB, not in an environment variable. Set or change it locally with `npm run owner:password`. The hosted daily and send schedulers use `CRON_SECRET`. Sending also requires `RESEND_API_KEY`, `RESEND_FROM_EMAIL` on a verified sender domain, `RESEND_WEBHOOK_SECRET`, a public HTTPS `APP_BASE_URL`, and a reply-to inbox in Settings (or `REPLY_TO_EMAIL`). Configure the Resend webhook URL as `https://<your-app-host>/api/webhooks/resend` and subscribe to `email.sent`, `email.delivered`, `email.bounced`, `email.complained`, and `email.failed`. Discovery can override the public endpoints with `OSM_NOMINATIM_URL` and `OSM_OVERPASS_URL`. Set `AI_PROVIDER=gemini` or `AI_PROVIDER=anthropic`, `AI_API_KEY`, and `AI_MODEL` only if you choose to use an external provider; `template` is the default. A third-party email-verification key is optional and is not used by the current built-in checks. Integration keys remain server-side.
 
 ## Deploy on Render with no paid services
 
@@ -167,14 +160,13 @@ For strict zero spend, do not select a paid instance, Render Cron, a dedicated o
 Set the Node runtime to 20.19 or later. In the web service's environment settings, add the required values from `.env.example`:
 
 - `MONGODB_URI`
-- `AUTH_PASSWORD_HASH`
 - `SESSION_SECRET`
 - `CRON_SECRET`
 - `APP_BASE_URL` set to the public HTTPS URL, without a trailing slash
 - For sending: `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `RESEND_WEBHOOK_SECRET`
 - Optional: `OWNER_NOTIFY_EMAIL`, `REPLY_TO_EMAIL`, `AI_PROVIDER`, `AI_API_KEY`, and `AI_MODEL`
 
-Generate `SESSION_SECRET` and `CRON_SECRET` independently, each with at least 32 random characters. Store secrets in the hosting dashboard, not in the repository. `AUTH_PASSWORD_HASH` is a bcrypt hash; set it directly in the hosting dashboard. Only escape dollar signs when placing the hash in a local `.env.local` file.
+Generate `SESSION_SECRET` and `CRON_SECRET` independently, each with at least 32 random characters. Store secrets in the hosting dashboard, not in the repository. Set the owner password hash in the production MongoDB by running `npm run owner:password` locally with `.env.local` pointed at the same database as Render. Remove any old `AUTH_PASSWORD_HASH` variable from Render; the app no longer reads it.
 
 To generate each secret locally, run this command twice and use a different output for each variable:
 

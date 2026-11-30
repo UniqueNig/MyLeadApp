@@ -9,7 +9,6 @@ const optionalEmail = z.preprocess(emptyToUndefined, z.string().email().optional
 
 const envSchema = z.object({
   MONGODB_URI: optionalText,
-  AUTH_PASSWORD_HASH: optionalText,
   SESSION_SECRET: optionalSecret,
   CRON_SECRET: optionalSecret,
   RESEND_API_KEY: optionalText,

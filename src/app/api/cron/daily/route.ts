@@ -4,7 +4,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { runDailyAutomation } from "@/lib/automation/daily";
 import { getAppEnv } from "@/lib/env";
 
-
 function hasCronAuthorization(request: NextRequest, secret: string) {
   const authorization = request.headers.get("authorization") ?? "";
   const match = authorization.match(/^Bearer\s+(.+)$/i);

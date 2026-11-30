@@ -2,17 +2,15 @@ import { jwtVerify, SignJWT } from "jose";
 import { cookies } from "next/headers";
 import type { NextRequest } from "next/server";
 
-import { getAppEnv } from "@/lib/env";
-
 export const SESSION_COOKIE = "leadoutreach_session";
 export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 
 function getSessionSecret() {
-  const { SESSION_SECRET } = getAppEnv();
-  if (!SESSION_SECRET) {
-    throw new Error("SESSION_SECRET is not configured.");
+  const sessionSecret = process.env.SESSION_SECRET;
+  if (!sessionSecret || sessionSecret.length < 32) {
+    throw new Error("SESSION_SECRET is missing or too short.");
   }
-  return new TextEncoder().encode(SESSION_SECRET);
+  return new TextEncoder().encode(sessionSecret);
 }
 
 export async function issueSessionToken() {

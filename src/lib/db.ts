@@ -1,7 +1,5 @@
 import mongoose from "mongoose";
 
-import { getAppEnv } from "@/lib/env";
-
 type MongooseCache = {
   connection: typeof mongoose | null;
   promise: Promise<typeof mongoose> | null;
@@ -22,7 +20,7 @@ export async function connectToDatabase() {
     return cache.connection;
   }
 
-  const { MONGODB_URI } = getAppEnv();
+  const MONGODB_URI = process.env.MONGODB_URI?.trim();
   if (!MONGODB_URI) {
     throw new Error("MONGODB_URI is not configured.");
   }

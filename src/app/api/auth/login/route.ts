@@ -3,7 +3,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { connectToDatabase } from "@/lib/db";
-import { getAppEnv } from "@/lib/env";
 import {
   clearLoginFailures,
   getLoginLockout,
@@ -16,6 +15,7 @@ import {
   SESSION_COOKIE,
   sessionCookieOptions,
 } from "@/lib/auth/session";
+import { OwnerCredential } from "@/models/OwnerCredential";
 
 const loginSchema = z.object({
   password: z.string().min(1).max(200),
@@ -46,10 +46,15 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const env = getAppEnv();
-    if (!env.MONGODB_URI || !env.AUTH_PASSWORD_HASH || !env.SESSION_SECRET) {
+    if (!process.env.MONGODB_URI?.trim()) {
       return NextResponse.json(
-        { error: "Owner login is not configured yet. Check the setup guide." },
+        { error: "The owner database connection is not configured yet." },
+        { status: 503 },
+      );
+    }
+    if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) {
+      return NextResponse.json(
+        { error: "The owner session is not configured yet. Check the setup guide." },
         { status: 503 },
       );
     }
@@ -65,9 +70,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const ownerCredential = await OwnerCredential.findOne({ key: "owner" }).select(
+      "+passwordHash",
+    );
+    if (!ownerCredential?.passwordHash) {
+      return NextResponse.json(
+        {
+          error:
+            "Owner password setup is incomplete. Run the local password setup command.",
+        },
+        { status: 503 },
+      );
+    }
+
     const passwordMatches = await bcrypt.compare(
       parsedBody.password,
-      env.AUTH_PASSWORD_HASH,
+      ownerCredential.passwordHash,
     );
     if (!passwordMatches) {
       await recordFailedLogin();
@@ -93,7 +111,10 @@ export async function POST(request: NextRequest) {
     const response = NextResponse.json({ ok: true });
     response.cookies.set(SESSION_COOKIE, token, sessionCookieOptions);
     return response;
-  } catch {
+  } catch (error) {
+    console.error(
+      `Owner sign-in failed (${error instanceof Error ? error.name : "unknown error"}).`,
+    );
     return NextResponse.json(
       { error: "Sign in is temporarily unavailable. Try again shortly." },
       { status: 503 },
