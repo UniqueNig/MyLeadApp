@@ -9,9 +9,10 @@ import type { DiscoveredBusiness } from "@/lib/discovery/types";
 import { GeocodeCache } from "@/models/GeocodeCache";
 import type { NicheDocument } from "@/models/Niche";
 
-const REQUEST_TIMEOUT_MS = 25_000;
+const REQUEST_TIMEOUT_MS = 60_000;
 const NOMINATIM_MIN_INTERVAL_MS = 1_000;
 const SEARCH_RADIUS_METERS = 5_000;
+const OVERPASS_QUERY_TIMEOUT_SECONDS = 50;
 
 declare global {
   // Keep the public geocoder below its one-request-per-second application limit in dev.
@@ -83,6 +84,13 @@ async function fetchMapService(
     return await fetch(endpoint, init);
   } catch (error) {
     logMapServiceFailure(service, endpoint, error);
+    if (error instanceof Error && error.name === "TimeoutError") {
+      throw new Error(
+        service === "Nominatim"
+          ? "The public geocoder took too long to respond. Retry shortly."
+          : "OpenStreetMap took too long to return results. Try fewer results or retry later.",
+      );
+    }
     throw new Error(
       service === "Nominatim"
         ? "Could not connect to the public geocoder. Retry shortly."
@@ -182,7 +190,7 @@ function buildOverpassQuery(
     return `nwr["${key}"="${value}"](around:${SEARCH_RADIUS_METERS},${coordinates.latitude},${coordinates.longitude});`;
   });
   const outputLimit = Math.min(500, Math.max(limit * 6, limit));
-  return `[out:json][timeout:20][maxsize:25000000];\n(${clauses.join("\n")})\nout center tags qt ${outputLimit};`;
+  return `[out:json][timeout:${OVERPASS_QUERY_TIMEOUT_SECONDS}][maxsize:25000000];\n(${clauses.join("\n")})\nout center tags qt ${outputLimit};`;
 }
 
 function normalizeWebsite(value?: string) {
