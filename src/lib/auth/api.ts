@@ -2,6 +2,26 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requestHasSession } from "@/lib/auth/session";
 
+function expectedRequestOrigin(request: NextRequest) {
+  const configuredBaseUrl = process.env.APP_BASE_URL?.trim();
+  if (configuredBaseUrl) {
+    try {
+      return new URL(configuredBaseUrl).origin;
+    } catch {
+      // Fall back to the request URL when a public base URL is not configured correctly.
+    }
+  }
+  return request.nextUrl.origin;
+}
+
+function hasSameOrigin(request: NextRequest, origin: string) {
+  try {
+    return new URL(origin).origin === expectedRequestOrigin(request);
+  } catch {
+    return false;
+  }
+}
+
 export async function requireApiSession(request: NextRequest) {
   if (!(await requestHasSession(request))) {
     return NextResponse.json({ error: "Sign in to continue." }, { status: 401 });
@@ -10,14 +30,7 @@ export async function requireApiSession(request: NextRequest) {
   if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) {
     const origin = request.headers.get("origin");
     if (origin) {
-      try {
-        if (new URL(origin).origin !== request.nextUrl.origin) {
-          return NextResponse.json(
-            { error: "Request origin is not allowed." },
-            { status: 403 },
-          );
-        }
-      } catch {
+      if (!hasSameOrigin(request, origin)) {
         return NextResponse.json(
           { error: "Request origin is not allowed." },
           { status: 403 },
