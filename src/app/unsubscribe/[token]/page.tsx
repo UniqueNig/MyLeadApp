@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
+import { Suspense } from "react";
 
+import { RouteLoading } from "@/components/ui/route-loading";
 import { getUnsubscribeTokenState } from "@/lib/compliance/unsubscribe";
 import { connectToDatabase } from "@/lib/db";
 
@@ -11,7 +13,15 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function UnsubscribePage({ params }: PageProps) {
+export default function UnsubscribePage({ params }: PageProps) {
+  return (
+    <Suspense fallback={<RouteLoading label="Loading email preferences…" />}>
+      <UnsubscribePageContent params={params} />
+    </Suspense>
+  );
+}
+
+async function UnsubscribePageContent({ params }: PageProps) {
   await connection();
   const { token } = await params;
   let result: "active" | "consumed" | "invalid" | "unavailable";

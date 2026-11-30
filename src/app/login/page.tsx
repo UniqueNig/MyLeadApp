@@ -1,9 +1,19 @@
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 
 import { LoginForm } from "@/app/login/login-form";
+import { RouteLoading } from "@/components/ui/route-loading";
 import { hasSession } from "@/lib/auth/session";
 
-export default async function LoginPage() {
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<RouteLoading label="Checking your session…" />}>
+      <LoginPageContent />
+    </Suspense>
+  );
+}
+
+async function LoginPageContent() {
   if (await hasSession()) redirect("/");
 
   return (

@@ -1,4 +1,3 @@
-import type { FilterQuery } from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
 
 import { requireApiSession } from "@/lib/auth/api";
@@ -10,6 +9,18 @@ import { leadInputSchema, leadListQuerySchema } from "@/lib/leads/validation";
 import { Lead, type LeadDocument } from "@/models/Lead";
 
 const MAX_LIST_SIZE = 100;
+
+type LeadListFilter = {
+  status?: LeadDocument["status"];
+  $or?: Array<
+    Partial<
+      Record<
+        "companyName" | "contactName" | "email" | "domain" | "niche" | "city" | "country",
+        RegExp
+      >
+    >
+  >;
+};
 
 export async function GET(request: NextRequest) {
   const unauthorized = await requireApiSession(request);
@@ -24,7 +35,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Invalid lead filters." }, { status: 400 });
   }
 
-  const filter: FilterQuery<LeadDocument> = {};
+  const filter: LeadListFilter = {};
   if (parsedQuery.data.status) filter.status = parsedQuery.data.status;
   if (parsedQuery.data.q) {
     const search = new RegExp(escapeRegex(parsedQuery.data.q), "i");

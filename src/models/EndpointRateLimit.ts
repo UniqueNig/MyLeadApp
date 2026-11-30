@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 
-interface EndpointRateLimitDocument extends mongoose.Document {
+interface EndpointRateLimitDocument extends Omit<mongoose.Document, "_id"> {
   _id: string;
   count: number;
   expiresAt: Date;

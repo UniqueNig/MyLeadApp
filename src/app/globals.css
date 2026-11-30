@@ -80,6 +80,39 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
+.route-loading-state {
+  display: grid;
+  min-height: 100dvh;
+  align-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  background: var(--background);
+  color: var(--muted);
+  text-align: center;
+}
+.route-loading-state p {
+  margin: 0;
+  font-size: 13px;
+}
+.route-loading-mark {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 21px;
+  animation: route-loading-pulse 1.2s ease-in-out infinite alternate;
+}
+@keyframes route-loading-pulse {
+  to {
+    opacity: 0.55;
+    transform: scale(0.94);
+  }
+}
 button,
 input {
   font: inherit;

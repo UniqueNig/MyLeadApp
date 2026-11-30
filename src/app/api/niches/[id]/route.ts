@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireApiSession } from "@/lib/auth/api";
 import { connectToDatabase } from "@/lib/db";
 import { nicheInputSchema } from "@/lib/discovery/validation";
-import { presetNichePatch, slugFromName } from "@/lib/discovery/niches";
+import { slugFromName } from "@/lib/discovery/niches";
 import { serializeNiche } from "@/lib/discovery/serialize";
 import { Niche } from "@/models/Niche";
 import { SearchProfile } from "@/models/SearchProfile";

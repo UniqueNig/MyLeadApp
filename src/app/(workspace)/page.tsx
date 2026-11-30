@@ -191,7 +191,7 @@ export default async function OverviewPage() {
               )}
             </div>
             <strong>{metric.value}</strong>
-            {"href" in metric ? (
+            {"href" in metric && typeof metric.href === "string" ? (
               <Link className="metric-link" href={metric.href}>
                 {metric.note} →
               </Link>

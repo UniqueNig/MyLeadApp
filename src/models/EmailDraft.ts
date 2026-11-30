@@ -10,7 +10,7 @@ export const DRAFT_STATUSES = [
 ] as const;
 export type DraftStatus = (typeof DRAFT_STATUSES)[number];
 
-export interface EmailDraftDocument extends mongoose.Document {
+export interface EmailDraftDocument extends Omit<mongoose.Document, "model"> {
   leadId: mongoose.Types.ObjectId;
   sequenceStep: number;
   version: number;

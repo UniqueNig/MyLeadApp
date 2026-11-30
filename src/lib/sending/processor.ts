@@ -328,7 +328,13 @@ export async function runSendingAutomation(baseUrl: string): Promise<SendingResu
       return { status: "paused", reason: health.reason };
     }
 
-    if (!isWithinSendWindow(now, settings))
+    if (
+      !isWithinSendWindow(now, {
+        timeZone: settings.timeZone,
+        start: settings.sendWindowStart,
+        end: settings.sendWindowEnd,
+      })
+    )
       return { status: "idle", reason: "outside_send_window" };
     if (claimed.nextSendAt && claimed.nextSendAt > now) {
       return { status: "idle", reason: "spacing_delay" };

@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { connection } from "next/server";
-import type { FilterQuery } from "mongoose";
 
 import { LeadToolbar } from "@/components/leads/lead-toolbar";
 import { connectToDatabase } from "@/lib/db";
@@ -13,6 +12,18 @@ import { escapeRegex } from "@/lib/leads/normalize";
 import { serializeLead } from "@/lib/leads/serialize";
 import { leadListQuerySchema } from "@/lib/leads/validation";
 import { Lead, type LeadDocument } from "@/models/Lead";
+
+type LeadListFilter = {
+  status?: LeadDocument["status"];
+  $or?: Array<
+    Partial<
+      Record<
+        "companyName" | "contactName" | "email" | "domain" | "niche" | "city" | "country",
+        RegExp
+      >
+    >
+  >;
+};
 
 type PageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -39,7 +50,7 @@ export default async function LeadsPage({ searchParams }: PageProps) {
   });
   const query = parsedFilters.success ? (parsedFilters.data.q ?? "") : "";
   const status = parsedFilters.success ? (parsedFilters.data.status ?? "") : "";
-  const filter: FilterQuery<LeadDocument> = {};
+  const filter: LeadListFilter = {};
   if (status) filter.status = status;
   if (query) {
     const search = new RegExp(escapeRegex(query), "i");
