@@ -75,6 +75,30 @@ function logMapServiceFailure(service: string, endpoint: URL | string, error: un
   });
 }
 
+async function classifyMapServiceResponse(response: Response) {
+  let body = "";
+  try {
+    body = (await response.clone().text()).toLocaleLowerCase("en");
+  } catch {
+    // Status-based classification below is still useful when the body is unavailable.
+  }
+
+  if (/parse error|syntax error|unknown type|unknown operator/.test(body)) {
+    return "query_rejected";
+  }
+  if (/timed out|timeout|runtime error/.test(body)) {
+    return "query_timed_out";
+  }
+  if (/too many requests|rate limit/.test(body) || response.status === 429) {
+    return "rate_limited";
+  }
+  if (response.status === 400) return "request_rejected";
+  if (response.status === 502 || response.status === 504) {
+    return "upstream_gateway_timeout";
+  }
+  return "upstream_http_error";
+}
+
 async function fetchMapService(
   service: "Nominatim" | "Overpass",
   endpoint: URL | string,
@@ -134,10 +158,12 @@ async function geocodeCity(city: string, country: string): Promise<Coordinates> 
     cache: "no-store",
   });
   if (!response.ok) {
+    const category = await classifyMapServiceResponse(response);
     console.warn("Public map service returned an unsuccessful response", {
       service: "Nominatim",
       host: url.host,
       status: response.status,
+      category,
     });
     throw new Error(
       response.status === 429
@@ -271,6 +297,7 @@ export async function searchOpenStreetMap(
   });
 
   if (!response.ok) {
+    const category = await classifyMapServiceResponse(response);
     let host = "unknown";
     try {
       host = new URL(endpoint).host;
@@ -281,6 +308,7 @@ export async function searchOpenStreetMap(
       service: "Overpass",
       host,
       status: response.status,
+      category,
     });
     throw new Error(
       response.status === 429 || response.status === 504
