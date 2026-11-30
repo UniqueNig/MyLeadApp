@@ -50,6 +50,47 @@ function appUserAgent() {
   return `FieldnoteLeadOutreach/0.1 (${APP_BASE_URL ?? "http://localhost:3000"})`;
 }
 
+function logMapServiceFailure(service: string, endpoint: URL | string, error: unknown) {
+  const cause =
+    error instanceof Error ? (error as Error & { cause?: unknown }).cause : undefined;
+  const errorCode =
+    typeof cause === "object" &&
+    cause !== null &&
+    "code" in cause &&
+    typeof cause.code === "string"
+      ? cause.code
+      : undefined;
+  let host = "unknown";
+  try {
+    host = new URL(endpoint).host;
+  } catch {
+    // Avoid logging an invalid endpoint value that could contain configuration data.
+  }
+  console.error("Public map service request failed", {
+    service,
+    host,
+    errorName: error instanceof Error ? error.name : "UnknownError",
+    errorCode,
+  });
+}
+
+async function fetchMapService(
+  service: "Nominatim" | "Overpass",
+  endpoint: URL | string,
+  init: RequestInit,
+) {
+  try {
+    return await fetch(endpoint, init);
+  } catch (error) {
+    logMapServiceFailure(service, endpoint, error);
+    throw new Error(
+      service === "Nominatim"
+        ? "Could not connect to the public geocoder. Retry shortly."
+        : "Could not connect to the OpenStreetMap search service. Retry shortly.",
+    );
+  }
+}
+
 async function honorGeocoderRateLimit() {
   const lastRequestAt = globalThis.__fieldnoteLastNominatimRequestAt ?? 0;
   const waitMs = NOMINATIM_MIN_INTERVAL_MS - (Date.now() - lastRequestAt);
@@ -76,7 +117,7 @@ async function geocodeCity(city: string, country: string): Promise<Coordinates> 
   url.searchParams.set("addressdetails", "1");
 
   await honorGeocoderRateLimit();
-  const response = await fetch(url, {
+  const response = await fetchMapService("Nominatim", url, {
     headers: {
       Accept: "application/json",
       "User-Agent": appUserAgent(),
@@ -85,6 +126,11 @@ async function geocodeCity(city: string, country: string): Promise<Coordinates> 
     cache: "no-store",
   });
   if (!response.ok) {
+    console.warn("Public map service returned an unsuccessful response", {
+      service: "Nominatim",
+      host: url.host,
+      status: response.status,
+    });
     throw new Error(
       response.status === 429
         ? "The public geocoder is busy. Wait a moment before searching again."
@@ -202,7 +248,7 @@ export async function searchOpenStreetMap(
   const coordinates = await geocodeCity(city, country);
   const { OSM_OVERPASS_URL } = getAppEnv();
   const endpoint = OSM_OVERPASS_URL ?? DEFAULT_OSM_OVERPASS_URL;
-  const response = await fetch(endpoint, {
+  const response = await fetchMapService("Overpass", endpoint, {
     method: "POST",
     headers: {
       Accept: "application/json",
@@ -217,6 +263,17 @@ export async function searchOpenStreetMap(
   });
 
   if (!response.ok) {
+    let host = "unknown";
+    try {
+      host = new URL(endpoint).host;
+    } catch {
+      // Avoid logging an invalid endpoint value that could contain configuration data.
+    }
+    console.warn("Public map service returned an unsuccessful response", {
+      service: "Overpass",
+      host,
+      status: response.status,
+    });
     throw new Error(
       response.status === 429 || response.status === 504
         ? "OpenStreetMap search is busy right now. Wait a little and retry."
