@@ -244,7 +244,7 @@ function buildOverpassQuery(
     return `nwr["${key}"="${value}"](around:${SEARCH_RADIUS_METERS},${coordinates.latitude},${coordinates.longitude});`;
   });
   const outputLimit = Math.min(500, Math.max(limit * 6, limit));
-  return `[out:json][timeout:${OVERPASS_QUERY_TIMEOUT_SECONDS}][maxsize:25000000];\n(${clauses.join("\n")})\nout center tags qt ${outputLimit};`;
+  return `[out:json][timeout:${OVERPASS_QUERY_TIMEOUT_SECONDS}][maxsize:25000000];\n(${clauses.join("\n")});\nout center tags qt ${outputLimit};`;
 }
 
 function normalizeWebsite(value?: string) {
