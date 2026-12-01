@@ -19,13 +19,28 @@ import { UnsubscribeToken } from "@/models/UnsubscribeToken";
 import { SentEmail } from "@/models/SentEmail";
 import { WorkspaceSettings } from "@/models/WorkspaceSettings";
 
+export type DraftRuleCode =
+  | "not_found"
+  | "already_active"
+  | "no_email"
+  | "email_not_valid"
+  | "no_email_source"
+  | "suppressed"
+  | "not_eligible_status"
+  | "setup_needed"
+  | "below_score"
+  | "no_research"
+  | "other";
+
 export class DraftRuleError extends Error {
   status: number;
+  code: DraftRuleCode;
 
-  constructor(message: string, status = 400) {
+  constructor(message: string, status = 400, code: DraftRuleCode = "other") {
     super(message);
     this.name = "DraftRuleError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -46,34 +61,52 @@ export async function createInitialDraftForLead(leadId: string, baseUrl: string)
     if (activeDraft.status === "pending") {
       return { draft: activeDraft, alreadyExists: true };
     }
-    throw new DraftRuleError("This lead already has an active initial email.", 409);
+    throw new DraftRuleError(
+      "This lead already has an active initial email.",
+      409,
+      "already_active",
+    );
   }
 
-  if (!lead.email) throw new DraftRuleError("Add a published business email first.");
+  if (!lead.email) {
+    throw new DraftRuleError("Add a published business email first.", 400, "no_email");
+  }
   if (lead.emailStatus !== "valid") {
-    throw new DraftRuleError("Run the email checks and confirm the address is valid.");
+    throw new DraftRuleError(
+      "Run the email checks and confirm the address is valid.",
+      400,
+      "email_not_valid",
+    );
   }
   if (!lead.emailSourceUrl || !lead.emailFoundAt) {
     throw new DraftRuleError(
       "Add or discover the public page where this email appears before drafting.",
+      400,
+      "no_email_source",
     );
   }
   if (await isLeadSuppressed({ email: lead.email, domain: lead.domain })) {
     throw new DraftRuleError(
       "This address or business domain is on the suppression list.",
       409,
+      "suppressed",
     );
   }
   if (!["new", "qualified", "drafted"].includes(lead.status)) {
     throw new DraftRuleError(
       "This lead has already advanced beyond initial outreach.",
       409,
+      "not_eligible_status",
     );
   }
 
   const settings = await WorkspaceSettings.findOne({ key: "owner" });
   if (!settings) {
-    throw new DraftRuleError("Complete your sender profile in Settings before drafting.");
+    throw new DraftRuleError(
+      "Complete your sender profile in Settings before drafting.",
+      400,
+      "setup_needed",
+    );
   }
   if (
     !settings.senderName ||
@@ -84,11 +117,15 @@ export async function createInitialDraftForLead(leadId: string, baseUrl: string)
   ) {
     throw new DraftRuleError(
       "Complete your sender identity, offer, portfolio, and postal address in Settings.",
+      400,
+      "setup_needed",
     );
   }
   if (lead.score < settings.scoreThreshold) {
     throw new DraftRuleError(
       `This lead is below your configured score threshold of ${settings.scoreThreshold}.`,
+      400,
+      "below_score",
     );
   }
   if (
@@ -97,6 +134,8 @@ export async function createInitialDraftForLead(leadId: string, baseUrl: string)
   ) {
     throw new DraftRuleError(
       "Run website research first to collect a real public observation.",
+      400,
+      "no_research",
     );
   }
 
@@ -107,7 +146,11 @@ export async function createInitialDraftForLead(leadId: string, baseUrl: string)
       })
     : null;
   if (!niche?.pitchAngles.length) {
-    throw new DraftRuleError("Choose an active niche with at least one pitch angle.");
+    throw new DraftRuleError(
+      "Choose an active niche with at least one pitch angle.",
+      400,
+      "setup_needed",
+    );
   }
 
   const lastDraft = await EmailDraft.findOne({ leadId: lead._id, sequenceStep: 0 }).sort({

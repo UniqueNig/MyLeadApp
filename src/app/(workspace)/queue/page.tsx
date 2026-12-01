@@ -6,6 +6,7 @@ import {
   ApprovalQueue,
   type ApprovalQueueItem,
 } from "@/components/drafts/approval-queue";
+import { noDraftReasonEntries } from "@/lib/automation/outcomes";
 import { connectToDatabase } from "@/lib/db";
 import { serializeEmailDraft } from "@/lib/drafts/serialize";
 import { dailyWarmupLimit, localDayRange } from "@/lib/sending/time";
@@ -84,6 +85,9 @@ export default async function ApprovalQueuePage() {
               draftsCreated: automationState.lastSummary.draftsCreated,
               followUpsCreated: automationState.lastSummary.followUpsCreated ?? 0,
               failedLeads: automationState.lastSummary.failedLeads,
+              noDraftReasons: noDraftReasonEntries(
+                automationState.lastSummary.noDraftReasons,
+              ).map(({ label, count }) => ({ label, count })),
               skippedReason: automationState.lastSummary.skippedReason,
             }
           : null,

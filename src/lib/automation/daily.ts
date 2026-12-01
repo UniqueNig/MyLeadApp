@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 
 import { connectToDatabase } from "@/lib/db";
-import { createInitialDraftForLead } from "@/lib/drafts/create";
+import type { NoDraftReason, NoDraftReasonCounts } from "@/lib/automation/outcomes";
+import { createInitialDraftForLead, DraftRuleError } from "@/lib/drafts/create";
+import type { DraftRuleCode } from "@/lib/drafts/create";
 import { queueDueFollowUps } from "@/lib/followups/daily";
 import { sendDailySummaryEmail } from "@/lib/automation/summary-email";
 import {
@@ -40,9 +42,26 @@ type DailySummary = {
   summaryEmailStatus: SummaryEmailStatus;
   summaryEmailError?: string;
   failedLeads: number;
+  noDraftReasons: NoDraftReasonCounts;
   pendingBefore: number;
   pendingAfter: number;
   skippedReason?: string;
+};
+
+type LeadOutcome = { kind: "drafted" } | { kind: "skipped"; reason: NoDraftReason };
+
+const DRAFT_RULE_REASONS: Record<DraftRuleCode, NoDraftReason | undefined> = {
+  not_found: undefined,
+  already_active: "notEligible",
+  no_email: "noEmailOnWebsite",
+  email_not_valid: "emailCheckFailed",
+  no_email_source: "missingEmailSource",
+  suppressed: "suppressed",
+  not_eligible_status: "notEligible",
+  setup_needed: "setupNeeded",
+  below_score: "belowScore",
+  no_research: "noResearchEvidence",
+  other: "notEligible",
 };
 
 function localDayKey(date = new Date()) {
@@ -153,34 +172,56 @@ async function pickNextTarget() {
   return null;
 }
 
-async function processLead(leadId: string, baseUrl: string) {
+async function processLead(
+  leadId: string,
+  baseUrl: string,
+): Promise<{ enriched: number; verified: number; outcome: LeadOutcome } | null> {
   const lead = await Lead.findById(leadId);
-  if (!lead) return { enriched: 0, verified: 0, drafted: 0 };
+  if (!lead) return null;
   let enriched = 0;
   let verified = 0;
+  const skip = (reason: NoDraftReason) => ({
+    enriched,
+    verified,
+    outcome: { kind: "skipped", reason } as const,
+  });
 
   const needsResearch =
     !lead.enrichedAt || Date.now() - lead.enrichedAt.getTime() > 30 * 24 * 60 * 60 * 1000;
   if (needsResearch) {
-    await enrichLeadDocument(lead);
-    enriched = 1;
+    try {
+      await enrichLeadDocument(lead);
+      enriched = 1;
+    } catch (error) {
+      // A blocked or offline website is an expected public-data gap, not a crash.
+      if (lead.website) return skip("researchFailed");
+      throw error;
+    }
   }
 
-  if (
-    lead.email &&
-    lead.emailSourceUrl &&
-    lead.emailFoundAt &&
-    lead.emailStatus !== "valid"
-  ) {
-    await verifyLeadDocument(lead);
+  if (!lead.email) {
+    return skip(lead.website ? "noEmailOnWebsite" : "noWebsiteNoEmail");
+  }
+  if (!lead.emailSourceUrl || !lead.emailFoundAt) return skip("missingEmailSource");
+
+  if (lead.emailStatus !== "valid") {
+    const check = await verifyLeadDocument(lead);
     verified = 1;
+    if (check.suppressed) return skip("suppressed");
+    if (check.emailStatus !== "valid") return skip("emailCheckFailed");
   }
 
-  if (!lead.email || lead.emailStatus !== "valid") {
-    return { enriched, verified, drafted: 0 };
+  try {
+    const result = await createInitialDraftForLead(lead._id.toString(), baseUrl);
+    return result.alreadyExists
+      ? skip("alreadyInQueue")
+      : { enriched, verified, outcome: { kind: "drafted" } };
+  } catch (error) {
+    const reason =
+      error instanceof DraftRuleError ? DRAFT_RULE_REASONS[error.code] : undefined;
+    if (reason) return skip(reason);
+    throw error;
   }
-  const result = await createInitialDraftForLead(lead._id.toString(), baseUrl);
-  return { enriched, verified, drafted: result.alreadyExists ? 0 : 1 };
 }
 
 async function executeDailyRun(baseUrl: string): Promise<DailySummary> {
@@ -199,6 +240,7 @@ async function executeDailyRun(baseUrl: string): Promise<DailySummary> {
     bounces: 0,
     summaryEmailStatus: "not_configured",
     failedLeads: 0,
+    noDraftReasons: {},
     pendingBefore,
     pendingAfter: pendingBefore,
   };
@@ -256,9 +298,15 @@ async function executeDailyRun(baseUrl: string): Promise<DailySummary> {
     if (currentPending >= QUEUE_TARGET) break;
     try {
       const result = await processLead(leadId, baseUrl);
+      if (!result) continue;
       summary.enriched += result.enriched;
       summary.verified += result.verified;
-      summary.draftsCreated += result.drafted;
+      if (result.outcome.kind === "drafted") {
+        summary.draftsCreated += 1;
+      } else {
+        const { reason } = result.outcome;
+        summary.noDraftReasons[reason] = (summary.noDraftReasons[reason] ?? 0) + 1;
+      }
     } catch {
       summary.failedLeads += 1;
     }

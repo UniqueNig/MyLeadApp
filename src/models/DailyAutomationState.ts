@@ -1,5 +1,14 @@
 import mongoose from "mongoose";
 
+import { NO_DRAFT_REASONS, type NoDraftReasonCounts } from "@/lib/automation/outcomes";
+
+const NoDraftReasonsSchema = new mongoose.Schema<NoDraftReasonCounts>(
+  Object.fromEntries(
+    NO_DRAFT_REASONS.map((reason) => [reason, { type: Number, min: 0 }]),
+  ),
+  { _id: false },
+);
+
 export type AutomationOutcome = "completed" | "skipped" | "failed";
 export type SummaryEmailStatus = "sent" | "not_configured" | "failed";
 
@@ -24,6 +33,7 @@ export interface DailyAutomationStateDocument extends mongoose.Document {
     summaryEmailStatus: SummaryEmailStatus;
     summaryEmailError?: string;
     failedLeads: number;
+    noDraftReasons?: NoDraftReasonCounts;
     pendingBefore: number;
     pendingAfter: number;
     skippedReason?: string;
@@ -65,6 +75,7 @@ const DailyAutomationStateSchema = new mongoose.Schema<DailyAutomationStateDocum
       },
       summaryEmailError: { type: String, trim: true, maxlength: 240 },
       failedLeads: { type: Number, min: 0, default: 0 },
+      noDraftReasons: { type: NoDraftReasonsSchema },
       pendingBefore: { type: Number, min: 0, default: 0 },
       pendingAfter: { type: Number, min: 0, default: 0 },
       skippedReason: { type: String, trim: true, maxlength: 240 },

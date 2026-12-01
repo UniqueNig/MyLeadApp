@@ -39,6 +39,7 @@ type AutomationStatus = {
     draftsCreated: number;
     followUpsCreated: number;
     failedLeads: number;
+    noDraftReasons: { label: string; count: number }[];
     skippedReason?: string;
   } | null;
 } | null;
@@ -327,6 +328,11 @@ export function ApprovalQueue({
                   : ""}
                 {lastAutomation.summary?.skippedReason
                   ? ` ${lastAutomation.summary.skippedReason}`
+                  : ""}
+                {lastAutomation.summary?.noDraftReasons.length
+                  ? ` No draft for: ${lastAutomation.summary.noDraftReasons
+                      .map((entry) => `${entry.label.toLowerCase()} (${entry.count})`)
+                      .join("; ")}.`
                   : ""}
               </p>
             )

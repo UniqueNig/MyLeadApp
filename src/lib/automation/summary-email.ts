@@ -1,6 +1,11 @@
+import {
+  noDraftReasonEntries,
+  type NoDraftReasonCounts,
+} from "@/lib/automation/outcomes";
 import { getAppEnv } from "@/lib/env";
 
 export type DailyEmailSummary = {
+  noDraftReasons?: NoDraftReasonCounts;
   searched: number;
   imported: number;
   draftsCreated: number;
@@ -51,17 +56,34 @@ function detailRow(label: string, value: number, final = false) {
   </tr>`;
 }
 
-function buildSummaryHtml(
-  day: string,
-  summary: DailyEmailSummary,
-  appBaseUrl?: string,
-) {
+function buildSummaryHtml(day: string, summary: DailyEmailSummary, appBaseUrl?: string) {
   const reviewUrl = queueUrl(appBaseUrl);
   const dayLabel = escapeHtml(day);
   const note = summary.skippedReason
     ? `<tr><td style="padding:0 26px 18px;">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#20392e;border:1px solid #365a49;border-radius:12px;">
           <tr><td style="padding:14px 16px;font-family:'Bricolage Grotesque','Trebuchet MS',Arial,sans-serif;color:#d8eee3;font-size:13px;line-height:20px;"><strong style="color:#9bd5b8;">Today's note</strong><br>${escapeHtml(summary.skippedReason)}</td></tr>
+        </table>
+      </td></tr>`
+    : "";
+  const reasons = noDraftReasonEntries(summary.noDraftReasons);
+  const reasonSection = reasons.length
+    ? `<tr><td class="email-gutter" style="padding:0 26px 21px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#192420;border:1px solid #2b3a33;border-radius:12px;">
+          <tr><td style="padding:15px 16px 5px;">
+            <div style="color:#80c2a7;font-family:'Bricolage Grotesque','Trebuchet MS',Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:1.2px;line-height:15px;">WHY SOME LEADS HAD NO DRAFT</div>
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:3px;">
+              ${reasons
+                .map((entry, index) =>
+                  detailRow(
+                    escapeHtml(entry.label),
+                    entry.count,
+                    index === reasons.length - 1,
+                  ),
+                )
+                .join("")}
+            </table>
+          </td></tr>
         </table>
       </td></tr>`
     : "";
@@ -131,6 +153,7 @@ function buildSummaryHtml(
               </td></tr>
             </table>
           </td></tr>
+          ${reasonSection}
           ${note}
           ${action}
           <tr><td class="email-gutter" style="padding:17px 26px 21px;border-top:1px solid #2b3a33;">
@@ -171,6 +194,16 @@ export async function sendDailySummaryEmail(day: string, summary: DailyEmailSumm
     `Replies marked today: ${summary.replies}`,
     `Bounces today: ${summary.bounces}`,
     `Leads needing preparation retry: ${summary.failedLeads}`,
+    ...(() => {
+      const reasons = noDraftReasonEntries(summary.noDraftReasons);
+      return reasons.length
+        ? [
+            "",
+            "Why some leads had no draft:",
+            ...reasons.map((entry) => `- ${entry.label}: ${entry.count}`),
+          ]
+        : [];
+    })(),
     ...(summary.skippedReason ? ["", `Note: ${summary.skippedReason}`] : []),
     "",
     "Every message still requires your approval before sending.",
