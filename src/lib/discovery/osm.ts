@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import {
   DEFAULT_OSM_NOMINATIM_URL,
+  DEFAULT_OSM_PHOTON_URL,
   DEFAULT_OSM_OVERPASS_URL,
 } from "@/lib/discovery/constants";
 import { getAppEnv } from "@/lib/env";
@@ -10,13 +11,17 @@ import { GeocodeCache } from "@/models/GeocodeCache";
 import type { NicheDocument } from "@/models/Niche";
 
 const REQUEST_TIMEOUT_MS = 60_000;
+const GEOCODER_TIMEOUT_MS = 15_000;
 const NOMINATIM_MIN_INTERVAL_MS = 1_000;
+const NOMINATIM_COOLDOWN_MS = 5 * 60_000;
 const SEARCH_RADIUS_METERS = 5_000;
 const OVERPASS_QUERY_TIMEOUT_SECONDS = 50;
 
 declare global {
   // Keep the public geocoder below its one-request-per-second application limit in dev.
   var __fieldnoteLastNominatimRequestAt: number | undefined;
+  var __fieldnoteLastPhotonRequestAt: number | undefined;
+  var __fieldnoteNominatimCooldownUntil: number | undefined;
 }
 
 type Coordinates = { latitude: number; longitude: number; displayName: string };
@@ -26,6 +31,13 @@ type NominatimResult = {
   lon?: string;
   display_name?: string;
 };
+
+type PhotonFeature = {
+  geometry?: { coordinates?: [number, number] };
+  properties?: { name?: string; city?: string; state?: string; country?: string };
+};
+
+type PhotonResult = { features?: PhotonFeature[] };
 
 type OverpassElement = {
   type: string;
@@ -127,7 +139,7 @@ async function inspectMapServiceResponse(response: Response) {
 }
 
 async function fetchMapService(
-  service: "Nominatim" | "Overpass",
+  service: "Nominatim" | "Photon" | "Overpass",
   endpoint: URL | string,
   init: RequestInit,
 ) {
@@ -137,24 +149,31 @@ async function fetchMapService(
     logMapServiceFailure(service, endpoint, error);
     if (error instanceof Error && error.name === "TimeoutError") {
       throw new Error(
-        service === "Nominatim"
-          ? "The public geocoder took too long to respond. Retry shortly."
-          : "OpenStreetMap took too long to return results. Try fewer results or retry later.",
+        service === "Overpass"
+          ? "OpenStreetMap took too long to return results. Try fewer results or retry later."
+          : "The public geocoder took too long to respond. Retry shortly.",
       );
     }
     throw new Error(
-      service === "Nominatim"
-        ? "Could not connect to the public geocoder. Retry shortly."
-        : "Could not connect to the OpenStreetMap search service. Retry shortly.",
+      service === "Overpass"
+        ? "Could not connect to the OpenStreetMap search service. Retry shortly."
+        : "Could not connect to the public geocoder. Retry shortly.",
     );
   }
 }
 
-async function honorGeocoderRateLimit() {
-  const lastRequestAt = globalThis.__fieldnoteLastNominatimRequestAt ?? 0;
+async function honorGeocoderRateLimit(service: "Nominatim" | "Photon") {
+  const lastRequestAt =
+    service === "Nominatim"
+      ? (globalThis.__fieldnoteLastNominatimRequestAt ?? 0)
+      : (globalThis.__fieldnoteLastPhotonRequestAt ?? 0);
   const waitMs = NOMINATIM_MIN_INTERVAL_MS - (Date.now() - lastRequestAt);
   if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
-  globalThis.__fieldnoteLastNominatimRequestAt = Date.now();
+  if (service === "Nominatim") {
+    globalThis.__fieldnoteLastNominatimRequestAt = Date.now();
+  } else {
+    globalThis.__fieldnoteLastPhotonRequestAt = Date.now();
+  }
 }
 
 async function geocodeCity(city: string, country: string): Promise<Coordinates> {
@@ -168,53 +187,134 @@ async function geocodeCity(city: string, country: string): Promise<Coordinates> 
     };
   }
 
-  const { OSM_NOMINATIM_URL } = getAppEnv();
-  const url = new URL(OSM_NOMINATIM_URL ?? DEFAULT_OSM_NOMINATIM_URL);
-  url.searchParams.set("q", `${city}, ${country}`);
-  url.searchParams.set("format", "jsonv2");
-  url.searchParams.set("limit", "1");
-  url.searchParams.set("addressdetails", "1");
+  const env = getAppEnv();
+  let coordinates: Coordinates | undefined;
+  let photonConfirmedNoMatch = false;
+  const nominatimOnCooldown =
+    (globalThis.__fieldnoteNominatimCooldownUntil ?? 0) > Date.now();
 
-  await honorGeocoderRateLimit();
-  const response = await fetchMapService("Nominatim", url, {
-    headers: {
-      Accept: "application/json",
-      "User-Agent": appUserAgent(),
-    },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    cache: "no-store",
-  });
-  if (!response.ok) {
-    const { category, hint } = await inspectMapServiceResponse(response);
-    console.warn("Public map service returned an unsuccessful response", {
-      service: "Nominatim",
-      host: url.host,
-      status: response.status,
-      category,
-      hint,
-    });
+  if (!nominatimOnCooldown) {
+    const nominatimUrl = new URL(
+      env.OSM_NOMINATIM_URL ?? DEFAULT_OSM_NOMINATIM_URL,
+    );
+    nominatimUrl.searchParams.set("q", `${city}, ${country}`);
+    nominatimUrl.searchParams.set("format", "jsonv2");
+    nominatimUrl.searchParams.set("limit", "1");
+    nominatimUrl.searchParams.set("addressdetails", "1");
+
+    try {
+      await honorGeocoderRateLimit("Nominatim");
+      const response = await fetchMapService("Nominatim", nominatimUrl, {
+        headers: {
+          Accept: "application/json",
+          "User-Agent": appUserAgent(),
+        },
+        signal: AbortSignal.timeout(GEOCODER_TIMEOUT_MS),
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        const { category, hint } = await inspectMapServiceResponse(response);
+        console.warn("Public map service returned an unsuccessful response", {
+          service: "Nominatim",
+          host: nominatimUrl.host,
+          status: response.status,
+          category,
+          hint,
+        });
+        if ([429, 629].includes(response.status)) {
+          globalThis.__fieldnoteNominatimCooldownUntil =
+            Date.now() + NOMINATIM_COOLDOWN_MS;
+        }
+      } else {
+        const results = (await response.json()) as NominatimResult[];
+        const first = results[0];
+        const latitude = Number(first?.lat);
+        const longitude = Number(first?.lon);
+        if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+          coordinates = {
+            latitude,
+            longitude,
+            displayName: (first?.display_name ?? `${city}, ${country}`).slice(0, 500),
+          };
+        }
+      }
+    } catch {
+      // Fall through to Photon when the primary public geocoder is unreachable.
+      globalThis.__fieldnoteNominatimCooldownUntil =
+        Date.now() + NOMINATIM_COOLDOWN_MS;
+    }
+  }
+
+  if (!coordinates) {
+    const photonUrl = new URL(env.OSM_PHOTON_URL ?? DEFAULT_OSM_PHOTON_URL);
+    photonUrl.searchParams.set("q", `${city}, ${country}`);
+    photonUrl.searchParams.set("limit", "5");
+    try {
+      await honorGeocoderRateLimit("Photon");
+      const response = await fetchMapService("Photon", photonUrl, {
+        headers: {
+          Accept: "application/geo+json, application/json",
+          "User-Agent": appUserAgent(),
+        },
+        signal: AbortSignal.timeout(GEOCODER_TIMEOUT_MS),
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        const { category, hint } = await inspectMapServiceResponse(response);
+        console.warn("Public map service returned an unsuccessful response", {
+          service: "Photon",
+          host: photonUrl.host,
+          status: response.status,
+          category,
+          hint,
+        });
+      } else {
+        const result = (await response.json()) as PhotonResult;
+        const features = result.features ?? [];
+        const validFeatures = features.filter((feature) => {
+          const point = feature.geometry?.coordinates;
+          return Boolean(
+            point && Number.isFinite(point[0]) && Number.isFinite(point[1]),
+          );
+        });
+        const countryMatch = validFeatures.find(
+          (feature) =>
+            feature.properties?.country?.toLocaleLowerCase("en") ===
+            country.trim().toLocaleLowerCase("en"),
+        );
+        const feature = countryMatch ?? validFeatures[0];
+        if (feature) {
+          const [longitude, latitude] = feature.geometry!.coordinates!;
+          const label = [
+            feature.properties?.name,
+            feature.properties?.city,
+            feature.properties?.state,
+            feature.properties?.country,
+          ]
+            .filter(Boolean)
+            .join(", ");
+          coordinates = {
+            latitude,
+            longitude,
+            displayName: (label || `${city}, ${country}`).slice(0, 500),
+          };
+        } else {
+          photonConfirmedNoMatch = true;
+        }
+      }
+    } catch {
+      // The user-facing error below avoids exposing provider internals.
+    }
+  }
+
+  if (!coordinates) {
     throw new Error(
-      response.status === 429
-        ? "The public geocoder is busy. Wait a moment before searching again."
-        : "The location could not be looked up. Try a more specific city and country.",
+      photonConfirmedNoMatch
+        ? "No matching city was found. Check the city and country, then try again."
+        : "Public location lookup is temporarily unavailable. Wait a few minutes and retry.",
     );
   }
 
-  const results = (await response.json()) as NominatimResult[];
-  const first = results[0];
-  const latitude = Number(first?.lat);
-  const longitude = Number(first?.lon);
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-    throw new Error(
-      "No matching city was found. Check the city and country, then try again.",
-    );
-  }
-
-  const coordinates = {
-    latitude,
-    longitude,
-    displayName: (first?.display_name ?? `${city}, ${country}`).slice(0, 500),
-  };
   try {
     await GeocodeCache.updateOne(
       { key },

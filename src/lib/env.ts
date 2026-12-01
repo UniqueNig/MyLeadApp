@@ -20,6 +20,7 @@ const envSchema = z.object({
   AI_MODEL: optionalText,
   GOOGLE_PLACES_API_KEY: optionalText,
   OSM_NOMINATIM_URL: optionalUrl,
+  OSM_PHOTON_URL: optionalUrl,
   OSM_OVERPASS_URL: optionalUrl,
   EMAIL_VERIFICATION_API_KEY: optionalText,
   APP_BASE_URL: optionalUrl,
