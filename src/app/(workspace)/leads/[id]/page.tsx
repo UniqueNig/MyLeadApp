@@ -108,8 +108,14 @@ export default async function LeadDetailPage({ params }: PageProps) {
             <div>
               <dt>Email status</dt>
               <dd>
-                <span className={`email-status-dot email-${lead.emailStatus}`} />
-                {EMAIL_STATUS_LABELS[lead.emailStatus]}
+                {lead.email ? (
+                  <>
+                    <span className={`email-status-dot email-${lead.emailStatus}`} />
+                    {EMAIL_STATUS_LABELS[lead.emailStatus]}
+                  </>
+                ) : (
+                  "No email added"
+                )}
               </dd>
             </div>
             <div>
@@ -205,9 +211,11 @@ export default async function LeadDetailPage({ params }: PageProps) {
           <div className="verification-callout">
             <span aria-hidden="true">⌑</span>
             <p>
-              {lead.emailStatus === "valid"
-                ? "This email is marked valid. Owner approval is still required before sending."
-                : "This address must be verified before it can be added to an outreach draft."}
+              {!lead.email
+                ? "No public email was found for this business yet. Fieldnote will not guess an address; a published email must be found and verified before a draft can be prepared."
+                : lead.emailStatus === "valid"
+                  ? "This email is marked valid. Owner approval is still required before sending."
+                  : "This address must be verified before it can be added to an outreach draft."}
             </p>
           </div>
         </aside>

@@ -81,8 +81,11 @@ export function LeadCompliance({ lead }: { lead: LeadDTO }) {
       <section className="lead-compliance-card">
         <div>
           <p className="eyebrow">EMAIL CHECKS</p>
-          <h2>Add a business email to continue</h2>
-          <p>Only addresses published for the business should be checked.</p>
+          <h2>No public email found yet</h2>
+          <p>
+            Only an address published for this business can be checked. Fieldnote will
+            not guess an email address.
+          </p>
         </div>
       </section>
     );
