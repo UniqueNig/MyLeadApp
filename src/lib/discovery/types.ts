@@ -43,6 +43,8 @@ export type DiscoveredBusiness = {
   placeId: string;
   companyName: string;
   website?: string;
+  email?: string;
+  emailSourceUrl?: string;
   address?: string;
   city?: string;
   country: string;

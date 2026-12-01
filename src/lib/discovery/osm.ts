@@ -261,6 +261,20 @@ function normalizeWebsite(value?: string) {
   }
 }
 
+function normalizeListingEmail(value?: string) {
+  if (!value) return undefined;
+  for (const part of value.split(/[;,]/)) {
+    const candidate = part.trim().replace(/^mailto:/i, "").toLowerCase();
+    if (
+      candidate.length <= 254 &&
+      /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(candidate)
+    ) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
 function firstTag(tags: Record<string, string>, ...keys: string[]) {
   for (const key of keys) {
     const value = tags[key]?.trim();
@@ -289,11 +303,18 @@ function businessFromElement(
   );
   const postcode = firstTag(tags, "addr:postcode");
   const address = [street, postcode].filter(Boolean).join(", ");
+  const email = normalizeListingEmail(
+    firstTag(tags, "contact:email", "email", "healthcare:email"),
+  );
 
   return {
     placeId: `osm:${element.type}:${element.id}`,
     companyName: companyName.slice(0, 160),
     website: normalizeWebsite(firstTag(tags, "website", "contact:website", "url")),
+    email,
+    emailSourceUrl: email
+      ? `https://www.openstreetmap.org/${element.type}/${element.id}`
+      : undefined,
     address: address ? address.slice(0, 240) : undefined,
     city: locality?.slice(0, 120),
     country,

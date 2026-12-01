@@ -41,23 +41,60 @@ export async function discoverAndImportBusinesses(input: {
             ...(placeIds.length ? [{ placeId: { $in: placeIds } }] : []),
             ...(domains.length ? [{ domain: { $in: domains } }] : []),
           ],
-        }).select({ placeId: 1, domain: 1 })
+        }).select({ placeId: 1, domain: 1, website: 1, email: 1, phone: 1, address: 1 })
       : [];
-  const existingPlaces = new Set(existing.map((lead) => lead.placeId).filter(Boolean));
-  const existingDomains = new Set(existing.map((lead) => lead.domain).filter(Boolean));
+  const existingByPlace = new Map(
+    existing
+      .filter((lead) => lead.placeId)
+      .map((lead) => [lead.placeId!, lead] as const),
+  );
+  const existingByDomain = new Map(
+    existing
+      .filter((lead) => lead.domain)
+      .map((lead) => [lead.domain!, lead] as const),
+  );
   const seenPlaces = new Set<string>();
   const seenDomains = new Set<string>();
   const created: LeadDocument[] = [];
+  const updatedLeads: LeadDocument[] = [];
   let duplicates = 0;
 
   for (const business of eligibleBusinesses) {
     const domain = domainFromWebsite(business.website);
     if (
-      existingPlaces.has(business.placeId) ||
-      (domain && existingDomains.has(domain)) ||
+      existingByPlace.has(business.placeId) ||
+      (domain && existingByDomain.has(domain)) ||
       seenPlaces.has(business.placeId) ||
       (domain && seenDomains.has(domain))
     ) {
+      const byPlace = existingByPlace.get(business.placeId);
+      const byDomain = domain ? existingByDomain.get(domain) : undefined;
+      const existingLead = byPlace ?? byDomain;
+      if (existingLead) {
+        const updates: Partial<LeadDocument> = {};
+        if (!existingLead.email && business.email && business.emailSourceUrl) {
+          updates.email = business.email;
+          updates.emailSourceUrl = business.emailSourceUrl;
+          updates.emailFoundAt = new Date();
+          updates.emailStatus = "unverified";
+        }
+        if (
+          !existingLead.website &&
+          business.website &&
+          (!byDomain || byDomain._id.equals(existingLead._id))
+        ) {
+          updates.website = business.website;
+          updates.domain = domain;
+        }
+        if (!existingLead.phone && business.phone) updates.phone = business.phone;
+        if (!existingLead.address && business.address) updates.address = business.address;
+
+        if (Object.keys(updates).length) {
+          existingLead.set(updates);
+          await existingLead.save();
+          updatedLeads.push(existingLead);
+        }
+      }
       duplicates += 1;
       continue;
     }
@@ -71,6 +108,7 @@ export async function discoverAndImportBusinesses(input: {
         niche: input.niche.name,
         domain,
         source: "openstreetmap",
+        emailFoundAt: business.email ? new Date() : undefined,
         emailStatus: "unverified",
         needSignals: business.website
           ? []
@@ -96,10 +134,12 @@ export async function discoverAndImportBusinesses(input: {
   return {
     searched: discovery.businesses.length,
     imported: created.length,
+    updated: updatedLeads.length,
     duplicates,
     excluded,
     searchedLocation: discovery.searchedLocation,
     leads: created,
+    updatedLeads,
   };
 }
 

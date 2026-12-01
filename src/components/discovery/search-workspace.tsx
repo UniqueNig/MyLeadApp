@@ -30,6 +30,7 @@ type ProfileFormState = {
 type DiscoverySummary = {
   searched: number;
   imported: number;
+  updated: number;
   duplicates: number;
   excluded: number;
   maxResults: number;
@@ -686,6 +687,12 @@ export function SearchWorkspace({
                   {summary.searched} public listings checked around{" "}
                   {summary.searchedLocation}.
                 </span>
+                {summary.updated ? (
+                  <span>
+                    {summary.updated} existing lead{summary.updated === 1 ? "" : "s"} updated
+                    with newly found public details.
+                  </span>
+                ) : null}
                 {summary.duplicates ? (
                   <span>
                     {summary.duplicates} duplicate listing

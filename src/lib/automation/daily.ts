@@ -242,7 +242,11 @@ async function executeDailyRun(baseUrl: string): Promise<DailySummary> {
     limit: MAX_LEADS_TO_PROCESS,
   });
   const candidateIds = [
-    ...new Set([...discovery.leads, ...backlog].map((lead) => lead._id.toString())),
+    ...new Set(
+      [...discovery.leads, ...discovery.updatedLeads, ...backlog].map((lead) =>
+        lead._id.toString(),
+      ),
+    ),
   ].slice(0, MAX_LEADS_TO_PROCESS);
 
   for (const leadId of candidateIds) {

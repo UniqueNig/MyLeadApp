@@ -84,6 +84,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       searched: discovery.searched,
       imported: discovery.imported,
+      updated: discovery.updated,
       duplicates: discovery.duplicates,
       excluded: discovery.excluded,
       maxResults: parsed.data.maxResults,
