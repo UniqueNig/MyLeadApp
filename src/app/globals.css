@@ -4439,6 +4439,65 @@ html.dark .automation-result-waiting {
   font-size: 13px;
   font-weight: 700;
 }
+.lead-readiness {
+  margin-top: 18px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+.lead-readiness .eyebrow {
+  margin: 0;
+}
+.readiness-stage {
+  display: block;
+  margin-top: 5px;
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 680;
+}
+.readiness-ready {
+  color: var(--accent-deep);
+}
+.readiness-email_failed {
+  color: var(--danger);
+}
+.readiness-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.readiness-step {
+  display: grid;
+  grid-template-columns: 14px 1fr auto;
+  align-items: center;
+  gap: 6px;
+  font-size: 9px;
+}
+.readiness-mark {
+  color: var(--subtle);
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+}
+.readiness-label {
+  color: var(--foreground);
+}
+.readiness-detail {
+  color: var(--muted);
+  text-align: right;
+}
+.step-done .readiness-mark,
+.step-done .readiness-detail {
+  color: var(--accent);
+}
+.step-failed .readiness-mark,
+.step-failed .readiness-detail {
+  color: var(--danger);
+}
 .lead-facts-list {
   display: flex;
   flex-direction: column;

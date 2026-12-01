@@ -12,11 +12,25 @@ import { LeadStatusActions } from "@/components/leads/lead-status-actions";
 import { connectToDatabase } from "@/lib/db";
 import { serializeEmailDraft } from "@/lib/drafts/serialize";
 import { EMAIL_STATUS_LABELS, LEAD_STATUS_LABELS } from "@/lib/leads/constants";
+import {
+  READINESS_LABELS,
+  readinessStage,
+  readinessSteps,
+  type ReadinessStepState,
+} from "@/lib/leads/readiness";
 import { serializeLead } from "@/lib/leads/serialize";
 import { EmailDraft } from "@/models/EmailDraft";
 import { Lead } from "@/models/Lead";
 
 type PageProps = { params: Promise<{ id: string }> };
+
+const STEP_MARKS: Record<ReadinessStepState, string> = {
+  done: "✓",
+  missing: "○",
+  pending: "◌",
+  failed: "✕",
+  na: "–",
+};
 
 export const metadata: Metadata = { title: "Lead details" };
 
@@ -37,6 +51,8 @@ export default async function LeadDetailPage({ params }: PageProps) {
   const document = await Lead.findById(id);
   if (!document) notFound();
   const lead = serializeLead(document);
+  const stage = readinessStage(lead);
+  const steps = readinessSteps(lead);
   const pendingDraft = await EmailDraft.findOne({
     leadId: document._id,
     sequenceStep: 0,
@@ -104,6 +120,26 @@ export default async function LeadDetailPage({ params }: PageProps) {
             </div>
           </div>
 
+          <section className="lead-readiness" aria-labelledby="lead-readiness-title">
+            <p className="eyebrow" id="lead-readiness-title">
+              CONTACT READINESS
+            </p>
+            <strong className={`readiness-stage readiness-${stage}`}>
+              {READINESS_LABELS[stage]}
+            </strong>
+            <ol className="readiness-steps">
+              {steps.map((step) => (
+                <li className={`readiness-step step-${step.state}`} key={step.key}>
+                  <span className="readiness-mark" aria-hidden="true">
+                    {STEP_MARKS[step.state]}
+                  </span>
+                  <span className="readiness-label">{step.label}</span>
+                  <span className="readiness-detail">{step.detail}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+
           <dl className="lead-facts-list">
             <div>
               <dt>Email status</dt>
@@ -114,7 +150,7 @@ export default async function LeadDetailPage({ params }: PageProps) {
                     {EMAIL_STATUS_LABELS[lead.emailStatus]}
                   </>
                 ) : (
-                  "No email added"
+                  "No email found"
                 )}
               </dd>
             </div>
@@ -214,8 +250,8 @@ export default async function LeadDetailPage({ params }: PageProps) {
               {!lead.email
                 ? "No public email was found for this business yet. Fieldnote will not guess an address; a published email must be found and verified before a draft can be prepared."
                 : lead.emailStatus === "valid"
-                  ? "This email is marked valid. Owner approval is still required before sending."
-                  : "This address must be verified before it can be added to an outreach draft."}
+                  ? "This address passed the technical checks (format, mail routing, not disposable). That does not prove the mailbox is monitored or that the business agreed to marketing. Owner approval is still required before sending."
+                  : "This address must pass the technical checks before it can be added to an outreach draft."}
             </p>
           </div>
         </aside>

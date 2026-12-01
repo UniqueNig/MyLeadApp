@@ -9,12 +9,22 @@ import {
   type LeadStatus,
 } from "@/lib/leads/constants";
 import { escapeRegex } from "@/lib/leads/normalize";
+import {
+  READINESS_LABELS,
+  readinessStage,
+  type ContactFilter,
+} from "@/lib/leads/readiness";
 import { serializeLead } from "@/lib/leads/serialize";
 import { leadListQuerySchema } from "@/lib/leads/validation";
 import { Lead, type LeadDocument } from "@/models/Lead";
 
+const PRESENT = { $exists: true, $nin: [null, ""] };
+
 type LeadListFilter = {
   status?: LeadDocument["status"];
+  email?: typeof PRESENT | { $in: (string | null)[] };
+  emailSourceUrl?: typeof PRESENT;
+  emailStatus?: LeadDocument["emailStatus"];
   $or?: Array<
     Partial<
       Record<
@@ -47,11 +57,21 @@ export default async function LeadsPage({ searchParams }: PageProps) {
   const parsedFilters = leadListQuerySchema.safeParse({
     q: one(params.q),
     status: one(params.status),
+    contact: one(params.contact),
   });
   const query = parsedFilters.success ? (parsedFilters.data.q ?? "") : "";
   const status = parsedFilters.success ? (parsedFilters.data.status ?? "") : "";
+  const contact = parsedFilters.success ? (parsedFilters.data.contact ?? "") : "";
   const filter: LeadListFilter = {};
   if (status) filter.status = status;
+  if (contact === "no_email") filter.email = { $in: [null, ""] };
+  if (contact === "has_email") filter.email = PRESENT;
+  if (contact === "ready") {
+    filter.email = PRESENT;
+    filter.emailSourceUrl = PRESENT;
+    filter.emailStatus = "valid";
+  }
+  const filtered = Boolean(query || status || contact);
   if (query) {
     const search = new RegExp(escapeRegex(query), "i");
     filter.$or = [
@@ -97,7 +117,11 @@ export default async function LeadsPage({ searchParams }: PageProps) {
         </div>
       </div>
 
-      <LeadToolbar query={query} status={status as LeadStatus | ""} />
+      <LeadToolbar
+        query={query}
+        status={status as LeadStatus | ""}
+        contact={contact as ContactFilter | ""}
+      />
 
       {loadError ? (
         <div className="leads-error-panel" role="alert">
@@ -114,7 +138,7 @@ export default async function LeadsPage({ searchParams }: PageProps) {
           <div className="leads-list-heading">
             <p>
               <strong>{total}</strong> {total === 1 ? "business" : "businesses"}
-              {query || status ? " match these filters" : " saved"}
+              {filtered ? " match these filters" : " saved"}
               {total > leads.length ? ` · showing the first ${leads.length}` : ""}
             </p>
             <span>Domains are kept unique</span>
@@ -146,8 +170,8 @@ export default async function LeadsPage({ searchParams }: PageProps) {
                     {[lead.city, lead.country].filter(Boolean).join(", ") || "Not added"}
                   </span>
                   <span className="lead-email-cell">
-                    <strong>{lead.email || "No email added"}</strong>
-                    {lead.email ? <small>{lead.emailStatus}</small> : null}
+                    <strong>{lead.email || "No email found"}</strong>
+                    <small>{READINESS_LABELS[readinessStage(lead)]}</small>
                   </span>
                   <span className={`lead-status-pill status-${lead.status}`}>
                     {LEAD_STATUS_LABELS[lead.status]}
@@ -165,17 +189,15 @@ export default async function LeadsPage({ searchParams }: PageProps) {
               </div>
               <p className="eyebrow">A GOOD PLACE TO BEGIN</p>
               <h2>
-                {query || status
-                  ? "No leads match those filters"
-                  : "Your lead list is clear"}
+                {filtered ? "No leads match those filters" : "Your lead list is clear"}
               </h2>
               <p>
-                {query || status
+                {filtered
                   ? "Try a different search or clear the filters to see all saved leads."
                   : "Add a business you already know or import a small CSV to start your pipeline."}
               </p>
               <div className="empty-state-actions">
-                {query || status ? (
+                {filtered ? (
                   <Link className="button-secondary" href="/leads">
                     Clear filters
                   </Link>

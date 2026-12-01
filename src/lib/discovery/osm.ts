@@ -422,6 +422,10 @@ function businessFromElement(
   };
 }
 
+function contactRank(business: DiscoveredBusiness) {
+  return (business.email ? 4 : 0) + (business.website ? 2 : 0) + (business.phone ? 1 : 0);
+}
+
 export async function searchOpenStreetMap(
   niche: NicheDocument,
   city: string,
@@ -478,11 +482,18 @@ export async function searchOpenStreetMap(
   for (const element of result.elements ?? []) {
     const business = businessFromElement(element, country);
     if (business) unique.set(business.placeId, business);
-    if (unique.size >= maxResults) break;
   }
 
+  // Overpass returns more listings than requested. Keep the ones with a public
+  // contact route first (published email, then official website, then phone);
+  // listings without any are still kept when there is room. Sort is stable, so
+  // map order is preserved within each group.
+  const businesses = [...unique.values()]
+    .sort((a, b) => contactRank(b) - contactRank(a))
+    .slice(0, maxResults);
+
   return {
-    businesses: [...unique.values()],
+    businesses,
     searchedLocation: coordinates.displayName,
   };
 }

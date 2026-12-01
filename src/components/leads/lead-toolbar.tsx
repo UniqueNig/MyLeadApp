@@ -9,6 +9,11 @@ import {
   LEAD_STATUS_LABELS,
   type LeadStatus,
 } from "@/lib/leads/constants";
+import {
+  CONTACT_FILTERS,
+  CONTACT_FILTER_LABELS,
+  type ContactFilter,
+} from "@/lib/leads/readiness";
 
 type ImportSummary = {
   imported: number;
@@ -22,9 +27,11 @@ type ImportSummary = {
 export function LeadToolbar({
   query,
   status,
+  contact,
 }: {
   query: string;
   status: LeadStatus | "";
+  contact: ContactFilter | "";
 }) {
   const router = useRouter();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -92,10 +99,21 @@ export function LeadToolbar({
               ))}
             </select>
           </label>
+          <label className="status-filter">
+            <span className="visually-hidden">Filter by contact readiness</span>
+            <select name="contact" defaultValue={contact}>
+              <option value="">Any contact info</option>
+              {CONTACT_FILTERS.map((item) => (
+                <option value={item} key={item}>
+                  {CONTACT_FILTER_LABELS[item]}
+                </option>
+              ))}
+            </select>
+          </label>
           <button className="button-filter" type="submit">
             Filter
           </button>
-          {query || status ? (
+          {query || status || contact ? (
             <Link className="clear-filters" href="/leads">
               Clear
             </Link>

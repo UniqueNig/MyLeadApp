@@ -1,0 +1,114 @@
+// Contact readiness: separates "we found a business" from "we have a published,
+// technically checked address" so leads without contact data are never mistaken
+// for ready recipients. Client-safe (no server imports).
+
+import type { LeadEmailStatus } from "@/lib/leads/constants";
+
+export type ReadinessInput = {
+  website?: string;
+  enrichedAt?: string | Date;
+  email?: string;
+  emailSourceUrl?: string;
+  emailStatus: LeadEmailStatus;
+};
+
+export type ReadinessStage =
+  | "no_contact"
+  | "needs_research"
+  | "no_public_email"
+  | "email_no_source"
+  | "email_unchecked"
+  | "email_failed"
+  | "ready";
+
+export const READINESS_LABELS: Record<ReadinessStage, string> = {
+  no_contact: "No website or email listed",
+  needs_research: "Website not researched yet",
+  no_public_email: "No public email on website",
+  email_no_source: "Email source page missing",
+  email_unchecked: "Email not checked yet",
+  email_failed: "Email failed technical check",
+  ready: "Email ready for a draft",
+};
+
+export type ReadinessStepState = "done" | "missing" | "pending" | "failed" | "na";
+
+export type ReadinessStep = {
+  key: "website" | "research" | "email" | "check" | "permission";
+  label: string;
+  state: ReadinessStepState;
+  detail: string;
+};
+
+export function readinessStage(lead: ReadinessInput): ReadinessStage {
+  if (!lead.email) {
+    if (!lead.website) return "no_contact";
+    return lead.enrichedAt ? "no_public_email" : "needs_research";
+  }
+  if (!lead.emailSourceUrl) return "email_no_source";
+  if (lead.emailStatus === "valid") return "ready";
+  if (lead.emailStatus === "unverified") return "email_unchecked";
+  return "email_failed";
+}
+
+export function readinessSteps(lead: ReadinessInput): ReadinessStep[] {
+  const checkState: ReadinessStepState = !lead.email
+    ? "na"
+    : lead.emailStatus === "valid"
+      ? "done"
+      : lead.emailStatus === "unverified"
+        ? "pending"
+        : "failed";
+
+  return [
+    {
+      key: "website",
+      label: "Official website",
+      state: lead.website ? "done" : "missing",
+      detail: lead.website ? "Listed" : "Not listed",
+    },
+    {
+      key: "research",
+      label: "Website researched",
+      state: !lead.website ? "na" : lead.enrichedAt ? "done" : "pending",
+      detail: !lead.website ? "No site to check" : lead.enrichedAt ? "Done" : "Not yet",
+    },
+    {
+      key: "email",
+      label: "Published email",
+      state: !lead.email ? "missing" : lead.emailSourceUrl ? "done" : "failed",
+      detail: !lead.email
+        ? "None found"
+        : lead.emailSourceUrl
+          ? "Found with source"
+          : "No source page",
+    },
+    {
+      key: "check",
+      label: "Technical email check",
+      state: checkState,
+      detail: {
+        na: "Needs an email",
+        done: "Passed",
+        pending: "Not run",
+        failed: lead.emailStatus === "risky" ? "Risky" : "Invalid",
+        missing: "",
+      }[checkState],
+    },
+    {
+      key: "permission",
+      label: "Permission to contact",
+      state: "missing",
+      detail: "Not recorded",
+    },
+  ];
+}
+
+export const CONTACT_FILTERS = ["ready", "has_email", "no_email"] as const;
+export type ContactFilter = (typeof CONTACT_FILTERS)[number];
+
+export const CONTACT_FILTER_LABELS: Record<ContactFilter, string> = {
+  ready: "Email ready for a draft",
+  has_email: "Has a published email",
+  no_email: "No email found",
+};

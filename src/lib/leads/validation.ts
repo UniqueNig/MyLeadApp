@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { EMAIL_TYPES, LEAD_STATUSES } from "@/lib/leads/constants";
+import { CONTACT_FILTERS } from "@/lib/leads/readiness";
 
 const blankToUndefined = (value: unknown) =>
   typeof value === "string" && value.trim() === "" ? undefined : value;
@@ -68,6 +69,7 @@ export type LeadInput = z.infer<typeof leadInputSchema>;
 export const leadListQuerySchema = z.object({
   q: optionalText(100),
   status: optionalStatus,
+  contact: z.preprocess(blankToUndefined, z.enum(CONTACT_FILTERS).optional()),
 });
 
 export const csvImportSchema = z
