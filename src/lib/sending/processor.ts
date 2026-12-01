@@ -311,7 +311,7 @@ export async function runSendingAutomation(baseUrl: string): Promise<SendingResu
       $or: [{ lockUntil: { $exists: false } }, { lockUntil: { $lte: now } }],
     },
     { $set: { lockId, lockUntil: new Date(now.getTime() + LOCK_MS) } },
-    { new: true },
+    { returnDocument: "after" },
   );
   if (!claimed) return { status: "already_running" };
 
@@ -419,7 +419,7 @@ export async function runSendingAutomation(baseUrl: string): Promise<SendingResu
           $inc: { attempts: 1 },
           $unset: { nextAttemptAt: 1 },
         },
-        { new: true },
+        { returnDocument: "after" },
       );
       if (!claimedEmail) return { status: "idle", reason: "retry_claimed_elsewhere" };
       queued = claimedEmail;

@@ -138,7 +138,7 @@ export async function POST(request: NextRequest) {
       $or: [{ lockUntil: { $exists: false } }, { lockUntil: { $lte: now } }],
     },
     { $set: { lockId, lockUntil: new Date(now.getTime() + 2 * 60_000) } },
-    { new: true },
+    { returnDocument: "after" },
   );
   if (!claimed) {
     const processed = await WebhookEvent.exists({

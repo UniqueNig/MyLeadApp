@@ -63,7 +63,7 @@ export async function PUT(request: NextRequest) {
     const settings = await WorkspaceSettings.findOneAndUpdate(
       { key: "owner" },
       { $set: parsed.data, $setOnInsert: { key: "owner" } },
-      { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+      { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true },
     ).lean();
     return NextResponse.json({ settings });
   } catch {

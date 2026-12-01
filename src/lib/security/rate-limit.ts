@@ -48,7 +48,7 @@ export async function checkEndpointRateLimit(
     bucket = await EndpointRateLimit.findOneAndUpdate(
       { _id: id },
       { $inc: { count: 1 }, $setOnInsert: { expiresAt } },
-      { upsert: true, new: true, projection: { count: 1 } },
+      { upsert: true, returnDocument: "after", projection: { count: 1 } },
     )
       .select({ count: 1 })
       .lean();

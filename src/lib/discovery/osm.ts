@@ -78,28 +78,49 @@ function logMapServiceFailure(service: string, endpoint: URL | string, error: un
 async function inspectMapServiceResponse(response: Response) {
   let body = "";
   try {
-    body = (await response.clone().text()).toLocaleLowerCase("en");
+    body = await response.clone().text();
   } catch {
     // Status-based classification below is still useful when the body is unavailable.
   }
 
-  const unknownToken = body.match(/unknown\s+(type|operator)\s+["']?([a-z_]+)/i);
-  const category = /parse error|syntax error|unknown type|unknown operator/.test(body)
-    ? "query_rejected"
-    : /timed out|timeout|runtime error/.test(body)
-      ? "query_timed_out"
-      : /too many requests|rate limit/.test(body) || response.status === 429
-        ? "rate_limited"
-        : response.status === 400
-          ? "request_rejected"
-          : response.status === 502 || response.status === 504
-            ? "upstream_gateway_timeout"
-            : "upstream_http_error";
+  const normalizedBody = body.toLocaleLowerCase("en");
+  const unknownToken = normalizedBody.match(
+    /unknown\s+(type|operator)\s+["']?([a-z_]+)/i,
+  );
+  const category =
+    /parse error|syntax error|unknown type|unknown operator/.test(normalizedBody)
+      ? "query_rejected"
+      : /timed out|timeout|runtime error/.test(normalizedBody)
+        ? "query_timed_out"
+        : /too many requests|rate limit/.test(normalizedBody) || response.status === 429
+          ? "rate_limited"
+          : response.status === 400
+            ? "request_rejected"
+            : response.status === 502 || response.status === 504
+              ? "upstream_gateway_timeout"
+              : "upstream_http_error";
+
+  const parserLine = body
+    .replace(/<[^>]*>/g, " ")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) =>
+      /parse error|syntax error|unknown type|unknown operator/i.test(line),
+    );
+  const parserDetail = parserLine
+    ?.match(
+      /(?:parse error|syntax error|unknown type|unknown operator)\s*:?\s*([^\r\n]{1,100})/i,
+    )?.[1]
+    ?.replace(/[^\w\s.'"():=-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 
   const hint = unknownToken
     ? `unknown_${unknownToken[1]}_${unknownToken[2]}`
     : category === "query_rejected"
-      ? "syntax_error"
+      ? parserDetail
+        ? `syntax_error: ${parserDetail}`
+        : "syntax_error"
       : undefined;
 
   return { category, hint };

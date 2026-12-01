@@ -75,7 +75,7 @@ async function acquireDailyLease(day: string) {
         $set: { lockId, lockUntil: new Date(now.getTime() + LEASE_DURATION_MS) },
         $setOnInsert: { key: "daily" },
       },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
+      { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
     );
     return state?.lockId === lockId
       ? { status: "acquired" as const, lockId }

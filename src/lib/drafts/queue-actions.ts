@@ -46,7 +46,7 @@ export async function savePendingDraft(
   return EmailDraft.findOneAndUpdate(
     { _id: draftId, status: "pending" },
     { $set: { subject: copy.subject, body: copy.body, editedByOwner: true } },
-    { new: true, runValidators: true },
+    { returnDocument: "after", runValidators: true },
   );
 }
 
@@ -55,7 +55,7 @@ export async function rejectPendingDraft(draftId: string, reason: string) {
   return EmailDraft.findOneAndUpdate(
     { _id: draftId, status: "pending" },
     { $set: { status: "rejected", rejectedAt: new Date(), rejectionReason: reason } },
-    { new: true, runValidators: true },
+    { returnDocument: "after", runValidators: true },
   );
 }
 
@@ -228,7 +228,7 @@ export async function approvePendingDraft(draftId: string) {
   const approvedDraft = await EmailDraft.findOneAndUpdate(
     { _id: draft._id, status: "pending" },
     { $set: { status: "approved", approvedAt } },
-    { new: true, runValidators: true },
+    { returnDocument: "after", runValidators: true },
   );
   if (!approvedDraft) {
     return {

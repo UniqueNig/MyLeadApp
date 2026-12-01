@@ -61,7 +61,7 @@ export async function addSuppression(input: {
         addedAt: new Date(),
       },
     },
-    { upsert: true, new: true, setDefaultsOnInsert: true },
+    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
   );
   return suppression;
 }
