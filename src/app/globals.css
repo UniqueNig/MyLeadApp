@@ -4852,3 +4852,13 @@ html.dark .automation-result-waiting {
     padding: 16px;
   }
 }
+
+.lead-permission-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+.lead-permission-form textarea {
+  resize: vertical;
+}

@@ -8,6 +8,26 @@ import {
   type LeadEmailType,
   type LeadStatus,
 } from "@/lib/leads/constants";
+import {
+  PERMISSION_BASES,
+  type ContactPermissionRecord,
+  type PermissionBasis,
+} from "@/lib/compliance/permission";
+
+type StoredContactPermission = ContactPermissionRecord & {
+  basis: PermissionBasis;
+  recordedAt: Date;
+};
+
+const ContactPermissionSchema = new mongoose.Schema<StoredContactPermission>(
+  {
+    email: { type: String, required: true, trim: true, lowercase: true, maxlength: 254 },
+    basis: { type: String, enum: PERMISSION_BASES, required: true },
+    evidence: { type: String, required: true, trim: true, maxlength: 500 },
+    recordedAt: { type: Date, required: true },
+  },
+  { _id: false },
+);
 
 export type NeedSignal = {
   key: string;
@@ -34,6 +54,7 @@ export interface LeadDocument extends mongoose.Document {
   emailSourceUrl?: string;
   emailFoundAt?: Date;
   emailStatus: LeadEmailStatus;
+  contactPermission?: StoredContactPermission;
   needSignals: NeedSignal[];
   websiteSnapshot?: string;
   detectedTools: string[];
@@ -82,6 +103,7 @@ const LeadSchema = new mongoose.Schema<LeadDocument>(
       default: "unverified",
       required: true,
     },
+    contactPermission: { type: ContactPermissionSchema },
     needSignals: { type: [NeedSignalSchema], default: [] },
     websiteSnapshot: { type: String, maxlength: 4000 },
     detectedTools: { type: [String], default: [] },

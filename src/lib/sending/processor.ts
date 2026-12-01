@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { connectToDatabase } from "@/lib/db";
 import { getAppEnv } from "@/lib/env";
+import { hasContactPermission } from "@/lib/compliance/permission";
 import { findLeadSuppression } from "@/lib/compliance/suppression";
 import { sendWithResend, ResendSendError } from "@/lib/sending/resend";
 import {
@@ -143,6 +144,12 @@ async function validateForSend(input: {
     return {
       ok: false as const,
       error: "The lead email or its public source changed after approval.",
+    };
+  }
+  if (!hasContactPermission(lead)) {
+    return {
+      ok: false as const,
+      error: "No contact permission is recorded for this address.",
     };
   }
   if (lead.score < input.settings.scoreThreshold) {

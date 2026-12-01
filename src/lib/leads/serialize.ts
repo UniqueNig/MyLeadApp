@@ -1,4 +1,5 @@
 import type { LeadEmailStatus, LeadEmailType, LeadStatus } from "@/lib/leads/constants";
+import type { PermissionBasis } from "@/lib/compliance/permission";
 import type { LeadDocument } from "@/models/Lead";
 
 export type LeadDTO = {
@@ -21,6 +22,12 @@ export type LeadDTO = {
   emailSourceUrl?: string;
   emailFoundAt?: string;
   emailStatus: LeadEmailStatus;
+  contactPermission?: {
+    email: string;
+    basis: PermissionBasis;
+    evidence: string;
+    recordedAt: string;
+  };
   needSignals: { key: string; value: boolean; evidence?: string }[];
   websiteSnapshot?: string;
   detectedTools: string[];
@@ -56,6 +63,14 @@ export function serializeLead(lead: LeadDocument): LeadDTO {
     emailSourceUrl: lead.emailSourceUrl,
     emailFoundAt: lead.emailFoundAt?.toISOString(),
     emailStatus: lead.emailStatus,
+    contactPermission: lead.contactPermission
+      ? {
+          email: lead.contactPermission.email,
+          basis: lead.contactPermission.basis,
+          evidence: lead.contactPermission.evidence,
+          recordedAt: lead.contactPermission.recordedAt.toISOString(),
+        }
+      : undefined,
     needSignals: lead.needSignals.map((signal) => ({
       key: signal.key,
       value: signal.value,

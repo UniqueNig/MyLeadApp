@@ -7,6 +7,7 @@ import {
   type ApprovalQueueItem,
 } from "@/components/drafts/approval-queue";
 import { noDraftReasonEntries } from "@/lib/automation/outcomes";
+import { hasContactPermission } from "@/lib/compliance/permission";
 import { connectToDatabase } from "@/lib/db";
 import { serializeEmailDraft } from "@/lib/drafts/serialize";
 import { dailyWarmupLimit, localDayRange } from "@/lib/sending/time";
@@ -45,6 +46,7 @@ export default async function ApprovalQueuePage() {
           country: lead.country ?? "",
           niche: lead.niche ?? "",
           score: lead.score,
+          hasPermission: hasContactPermission(lead),
           needSignals: lead.needSignals.map((signal) => ({
             key: signal.key,
             value: signal.value,

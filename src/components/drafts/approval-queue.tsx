@@ -15,6 +15,7 @@ type QueueLead = {
   country: string;
   niche: string;
   score: number;
+  hasPermission: boolean;
   needSignals: { key: string; value: boolean; evidence: string }[];
 };
 
@@ -460,6 +461,13 @@ export function ApprovalQueue({
                       <span>TO</span>
                       <strong>{lead.email}</strong>
                     </div>
+                    {lead.hasPermission ? null : (
+                      <p className="form-error" role="note">
+                        No permission to contact is recorded, so this draft cannot be
+                        approved yet.{" "}
+                        <Link href={`/leads/${lead._id}`}>Record it on the lead</Link>.
+                      </p>
+                    )}
                     <label className="form-field">
                       <span>Subject</span>
                       <input

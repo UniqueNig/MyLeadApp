@@ -7,6 +7,7 @@ import mongoose from "mongoose";
 import { LeadForm } from "@/components/leads/lead-form";
 import { LeadEnrichment } from "@/components/leads/lead-enrichment";
 import { LeadCompliance } from "@/components/leads/lead-compliance";
+import { LeadPermission } from "@/components/leads/lead-permission";
 import { LeadDraft } from "@/components/leads/lead-draft";
 import { LeadStatusActions } from "@/components/leads/lead-status-actions";
 import { connectToDatabase } from "@/lib/db";
@@ -93,6 +94,7 @@ export default async function LeadDetailPage({ params }: PageProps) {
         <section className="lead-detail-editor-card">
           <LeadEnrichment lead={lead} />
           <LeadCompliance lead={lead} />
+          <LeadPermission lead={lead} />
           <LeadDraft
             leadId={lead._id}
             initialDraft={pendingDraft ? serializeEmailDraft(pendingDraft) : null}

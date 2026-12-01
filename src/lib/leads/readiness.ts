@@ -2,9 +2,11 @@
 // technically checked address" so leads without contact data are never mistaken
 // for ready recipients. Client-safe (no server imports).
 
+import { hasContactPermission } from "@/lib/compliance/permission";
 import type { LeadEmailStatus } from "@/lib/leads/constants";
 
 export type ReadinessInput = {
+  contactPermission?: { email: string } | null;
   website?: string;
   enrichedAt?: string | Date;
   email?: string;
@@ -98,8 +100,8 @@ export function readinessSteps(lead: ReadinessInput): ReadinessStep[] {
     {
       key: "permission",
       label: "Permission to contact",
-      state: "missing",
-      detail: "Not recorded",
+      state: hasContactPermission(lead) ? "done" : "missing",
+      detail: hasContactPermission(lead) ? "Recorded" : "Not recorded",
     },
   ];
 }
