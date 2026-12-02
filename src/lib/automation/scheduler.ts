@@ -5,7 +5,7 @@
 // once-per-day lease, the send processor holds its own lock and checks the send
 // window, spacing, daily cap, outreach rule, and suppression list.
 
-import { runDailyAutomation } from "@/lib/automation/daily";
+import { runDailyAutomation, runRefillAutomation } from "@/lib/automation/daily";
 import { getAppEnv } from "@/lib/env";
 import { runSendingAutomation } from "@/lib/sending/processor";
 
@@ -14,6 +14,8 @@ const FIRST_TICK_MS = 60 * 1000;
 const DAILY_TIME_ZONE = "Africa/Lagos";
 /** Daily preparation starts from this local hour on weekdays. */
 const DAILY_START_HOUR = 7;
+/** Extra lead-finding rounds stop at this local hour. */
+const REFILL_END_HOUR = 19;
 
 declare global {
   var __fieldnoteSchedulerStarted: boolean | undefined;
@@ -61,6 +63,17 @@ async function runDailyTick(baseUrl: string) {
     const result = await runDailyAutomation(baseUrl);
     if (result.status !== "already_ran") {
       console.info("[scheduler] daily:", result.status);
+    } else if (hour < REFILL_END_HOUR) {
+      // Extra lead-finding rounds every few hours through the working day.
+      const refill = await runRefillAutomation(baseUrl);
+      if (refill.status === "completed") {
+        console.info(
+          "[scheduler] refill: searched",
+          refill.summary.searched,
+          "drafted",
+          refill.summary.draftsCreated,
+        );
+      }
     }
   } catch (error) {
     console.error(
@@ -90,5 +103,7 @@ export function startInternalScheduler() {
   globalThis.__fieldnoteSchedulerStarted = true;
   setTimeout(tick, FIRST_TICK_MS);
   setInterval(tick, TICK_MS);
-  console.info("[scheduler] started: sending every 5 minutes, daily prep on weekdays");
+  console.info(
+    "[scheduler] started: sending every 5 minutes; lead finding on weekdays from 7am, every 3 hours until 7pm",
+  );
 }

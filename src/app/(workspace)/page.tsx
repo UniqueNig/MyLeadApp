@@ -53,30 +53,38 @@ export default async function OverviewPage() {
     email: { $in: [null, ""] },
     status: { $in: ["new", "qualified"] as LeadStatus[] },
   };
-  const [analytics, automation, setup, whatsappDue, whatsappReady, researchWaiting] =
-    await Promise.all([
-      getDashboardAnalytics(now),
-      DailyAutomationState.findOne({ key: "daily" }).lean(),
-      getSetupStatus(now),
-      Lead.countDocuments({
-        ...phoneOnly,
-        "whatsappOutreach.stage": "messaged",
-        "whatsappOutreach.followUpDueAt": { $lte: now },
-      }),
-      Lead.countDocuments({
-        ...phoneOnly,
-        $or: [
-          { whatsappOutreach: { $exists: false } },
-          { "whatsappOutreach.stage": "opened" as const },
-        ],
-      }),
-      Lead.countDocuments({
-        email: { $in: [null, ""] },
-        website: { $exists: true, $nin: [null, ""] },
-        enrichedAt: { $exists: false },
-        status: { $in: ["new", "qualified"] as LeadStatus[] },
-      }),
-    ]);
+  const [
+    analytics,
+    automation,
+    refill,
+    setup,
+    whatsappDue,
+    whatsappReady,
+    researchWaiting,
+  ] = await Promise.all([
+    getDashboardAnalytics(now),
+    DailyAutomationState.findOne({ key: "daily" }).lean(),
+    DailyAutomationState.findOne({ key: "refill" }).lean(),
+    getSetupStatus(now),
+    Lead.countDocuments({
+      ...phoneOnly,
+      "whatsappOutreach.stage": "messaged",
+      "whatsappOutreach.followUpDueAt": { $lte: now },
+    }),
+    Lead.countDocuments({
+      ...phoneOnly,
+      $or: [
+        { whatsappOutreach: { $exists: false } },
+        { "whatsappOutreach.stage": "opened" as const },
+      ],
+    }),
+    Lead.countDocuments({
+      email: { $in: [null, ""] },
+      website: { $exists: true, $nin: [null, ""] },
+      enrichedAt: { $exists: false },
+      status: { $in: ["new", "qualified"] as LeadStatus[] },
+    }),
+  ]);
   const todo = [
     {
       key: "review",
@@ -184,6 +192,13 @@ export default async function OverviewPage() {
           ? "Watch deliverability"
           : "Deliverability healthy";
   const rateLabel = (rate: number) => (rate * 100).toFixed(1) + "%";
+  const refillDate =
+    refill?.lastRunAt && refill.lastOutcome === "completed"
+      ? new Intl.DateTimeFormat("en-NG", {
+          timeStyle: "short",
+          timeZone: "Africa/Lagos",
+        }).format(refill.lastRunAt)
+      : "";
   const automationDate = automation?.lastRunAt
     ? new Intl.DateTimeFormat("en-NG", {
         dateStyle: "medium",
@@ -358,7 +373,12 @@ export default async function OverviewPage() {
             </span>
           </div>
           {automationDate ? (
-            <p>Last run: {automationDate}</p>
+            <p>
+              Morning run: {automationDate}
+              {refillDate
+                ? ` · latest extra search ${refillDate} (${refill?.lastSummary?.searched ?? 0} listings, ${refill?.lastSummary?.draftsCreated ?? 0} drafts)`
+                : ""}
+            </p>
           ) : (
             <p>The protected daily scheduler has not completed a run yet.</p>
           )}

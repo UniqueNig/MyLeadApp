@@ -233,13 +233,18 @@ async function processLead(
   }
 }
 
-async function executeDailyRun(baseUrl: string): Promise<DailySummary> {
+async function executeDailyRun(
+  baseUrl: string,
+  options: { cleanup: boolean } = { cleanup: true },
+): Promise<DailySummary> {
   // Tidy the lead list first: drop discovered leads nobody can contact.
   let removedLeads = 0;
-  try {
-    removedLeads = await removeUnreachableLeads();
-  } catch {
-    // Cleanup is housekeeping; never block preparation on it.
+  if (options.cleanup) {
+    try {
+      removedLeads = await removeUnreachableLeads();
+    } catch {
+      // Cleanup is housekeeping; never block preparation on it.
+    }
   }
   const pendingBefore = await EmailDraft.countDocuments({
     status: "pending",
@@ -407,6 +412,86 @@ export async function runDailyAutomation(baseUrl: string) {
         ? error.message.slice(0, 480)
         : "Daily lead preparation failed.";
     await finishDailyLease(lease.lockId, day, { outcome: "failed", error: message });
+    throw error;
+  }
+}
+
+/** Hours between extra lead-finding rounds after the morning run. */
+export const REFILL_INTERVAL_HOURS = 3;
+
+/**
+ * An extra lead-finding round later in the day. Same steps as the morning run
+ * (search, research, check emails, draft) without cleanup or the summary
+ * email. It only runs after today's morning run, at most every few hours, and
+ * stops by itself while the review queue is full.
+ */
+export async function runRefillAutomation(baseUrl: string) {
+  await connectToDatabase();
+  const day = localDayKey();
+  const morning = await DailyAutomationState.findOne({ key: "daily" }).lean();
+  if (morning?.lastRunDay !== day) return { status: "waiting_for_morning_run" } as const;
+
+  const now = new Date();
+  const lockId = randomUUID();
+  const dueBefore = new Date(now.getTime() - REFILL_INTERVAL_HOURS * 60 * 60 * 1000);
+  const earliest = morning.lastRunAt && morning.lastRunAt > dueBefore;
+  if (earliest) return { status: "not_due" } as const;
+
+  let claimed;
+  try {
+    claimed = await DailyAutomationState.findOneAndUpdate(
+      {
+        key: "refill",
+        $and: [
+          { $or: [{ lockUntil: { $exists: false } }, { lockUntil: { $lte: now } }] },
+          {
+            $or: [{ lastRunAt: { $exists: false } }, { lastRunAt: { $lte: dueBefore } }],
+          },
+        ],
+      },
+      {
+        $set: { lockId, lockUntil: new Date(now.getTime() + LEASE_DURATION_MS) },
+        $setOnInsert: { key: "refill" },
+      },
+      { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
+    );
+  } catch (error) {
+    if (Number((error as { code?: unknown })?.code) === 11000) {
+      return { status: "not_due" } as const;
+    }
+    throw error;
+  }
+  if (claimed?.lockId !== lockId) return { status: "not_due" } as const;
+
+  try {
+    const summary = await executeDailyRun(baseUrl, { cleanup: false });
+    summary.summaryEmailStatus = "not_configured";
+    await DailyAutomationState.updateOne(
+      { key: "refill", lockId },
+      {
+        $set: {
+          lastRunAt: new Date(),
+          lastRunDay: day,
+          lastOutcome: "completed",
+          lastSummary: summary,
+        },
+        $unset: { lockId: 1, lockUntil: 1, lastError: 1 },
+      },
+    );
+    return { status: "completed", summary } as const;
+  } catch (error) {
+    await DailyAutomationState.updateOne(
+      { key: "refill", lockId },
+      {
+        $set: {
+          lastRunAt: new Date(),
+          lastOutcome: "failed",
+          lastError:
+            error instanceof Error ? error.message.slice(0, 480) : "Lead refill failed.",
+        },
+        $unset: { lockId: 1, lockUntil: 1 },
+      },
+    );
     throw error;
   }
 }

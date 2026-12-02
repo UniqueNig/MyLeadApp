@@ -13,7 +13,7 @@ export type AutomationOutcome = "completed" | "skipped" | "failed";
 export type SummaryEmailStatus = "sent" | "not_configured" | "failed";
 
 export interface DailyAutomationStateDocument extends mongoose.Document {
-  key: "daily";
+  key: "daily" | "refill";
   lockId?: string;
   lockUntil?: Date;
   lastRunDay?: string;
@@ -48,7 +48,7 @@ const DailyAutomationStateSchema = new mongoose.Schema<DailyAutomationStateDocum
   {
     key: {
       type: String,
-      enum: ["daily"],
+      enum: ["daily", "refill"],
       default: "daily",
       required: true,
       unique: true,
