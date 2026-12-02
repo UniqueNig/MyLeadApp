@@ -66,18 +66,71 @@ function shortenObservation(text: string) {
     .replace(/[.,;:!?]+$/, "")}…`;
 }
 
+// Strongest, most specific findings first; a slow load is the weakest evidence.
+const SIGNAL_PRIORITY = [
+  "missing_",
+  "no_online_workflow_found",
+  "no_website",
+  "no_mobile_viewport",
+  "manual_process_language",
+  "copyright_outdated",
+  "not_https",
+  "slow_website",
+];
+
+function signalPriority(key: string) {
+  const index = SIGNAL_PRIORITY.findIndex((prefix) => key.startsWith(prefix));
+  return index === -1 ? SIGNAL_PRIORITY.length : index;
+}
+
+/**
+ * Turn a stored research finding into a plain sentence written to the business.
+ * Every sentence stays within what the evidence supports and avoids colons,
+ * because the approval check splits the personalization note on ": ".
+ */
+function observationSentence(signal: { key: string; evidence?: string }) {
+  const evidence = signal.evidence?.trim() ?? "";
+  if (signal.key.startsWith("missing_")) {
+    const label = evidence.match(/^No visible signs of (.+?) were found/i)?.[1];
+    if (label) return `I couldn’t find ${label} on your website.`;
+  }
+  switch (signal.key) {
+    case "no_online_workflow_found":
+      return "I couldn’t see a way to book, order, or request a quote online on your website.";
+    case "no_website":
+      return "I couldn’t find a website listed for your business.";
+    case "no_mobile_viewport":
+      return "Your website doesn’t seem to be set up to adjust to mobile screens.";
+    case "manual_process_language": {
+      const phrase = evidence.match(/[“"](.+?)[”"]/)?.[1];
+      if (phrase && !phrase.includes(":")) {
+        return `Your website mentions “${phrase}”, which suggests some steps are still handled by hand.`;
+      }
+      return "Your website suggests some customer steps are still handled by hand.";
+    }
+    case "copyright_outdated": {
+      const year = evidence.match(/(20\d{2})/)?.[1];
+      return year
+        ? `The footer on your website still shows ${year}, so it may be due a refresh.`
+        : "Parts of your website look like they haven’t been updated in a while.";
+    }
+    case "not_https":
+      return "Your website doesn’t use a secure https connection yet.";
+    case "slow_website":
+      return "Your website took several seconds to load when I visited.";
+    default:
+      return evidence.replace(/:\s*/g, " - ");
+  }
+}
+
 function templateCopy(brief: DraftBrief) {
   const greeting = brief.contactName?.trim()
     ? `Hello ${brief.contactName.trim()},`
     : "Hello there,";
-  const observationLine =
-    brief.observation.source === "public website"
-      ? `I noticed this in the website research: ${brief.observation.text}`
-      : `I noticed this in the public business listing: ${brief.observation.text}`;
   const body = [
     greeting,
     "",
-    observationLine,
+    brief.observation.text,
     `My work focuses on ${brief.sender.offerDescription}. For ${brief.companyName}, one idea could be ${brief.pitchAngle.toLowerCase()}.`,
     "If helpful, I can send a short outline tailored to your business. Would you be open to a 15-minute call?",
   ].join("\n");
@@ -525,10 +578,12 @@ export function draftBriefFromLead(input: {
   pitchAngle: string;
   pitchAngles: string[];
 }) {
-  const signal = input.needSignals.find((item) => item.value && item.evidence?.trim());
-  let observation: DraftBrief["observation"] | null = signal?.evidence
+  const signal = input.needSignals
+    .filter((item) => item.value && item.evidence?.trim())
+    .sort((a, b) => signalPriority(a.key) - signalPriority(b.key))[0];
+  let observation: DraftBrief["observation"] | null = signal
     ? {
-        text: shortenObservation(signal.evidence),
+        text: shortenObservation(observationSentence(signal)),
         source: signal.key === "no_website" ? "public listing" : "public website",
       }
     : null;
@@ -537,9 +592,20 @@ export function draftBriefFromLead(input: {
     const candidate = input.websiteSnapshot
       .split(/\n|(?<=[.!?])\s+/)
       .map((part) => part.trim())
-      .find((part) => part.length >= 20 && part.length <= 200);
+      .find(
+        (part) =>
+          part.length >= 20 &&
+          part.length <= 160 &&
+          !/^https?:\/\//i.test(part) &&
+          !part.includes(":"),
+      );
     if (candidate) {
-      observation = { text: shortenObservation(candidate), source: "public website" };
+      observation = {
+        text: shortenObservation(
+          `I was reading your website, which says “${candidate.replace(/[.!?]+$/, "")}”.`,
+        ),
+        source: "public website",
+      };
     }
   }
   if (!observation) {
