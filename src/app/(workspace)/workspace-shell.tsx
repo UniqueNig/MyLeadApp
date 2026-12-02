@@ -25,6 +25,14 @@ const navItems: { label: string; href: string; icon: IconName; available: boolea
   { label: "Settings", href: "/settings", icon: "settings", available: true },
 ];
 
+// Short labels so every tab fits on one row on small screens.
+const MOBILE_LABELS: Record<string, string> = {
+  Overview: "Home",
+  "Approval queue": "Queue",
+  "Find leads": "Search",
+  Suppression: "Blocked",
+};
+
 function NavIcon({ name }: { name: IconName }) {
   const paths: Record<IconName, ReactNode> = {
     overview: (
@@ -268,13 +276,7 @@ export function WorkspaceShell({
             const content = (
               <>
                 <NavIcon name={item.icon} />
-                <span>
-                  {item.label === "Approval queue"
-                    ? "Queue"
-                    : item.label === "Find leads"
-                      ? "Search"
-                      : item.label}
-                </span>
+                <span>{MOBILE_LABELS[item.label] ?? item.label}</span>
               </>
             );
             return item.available ? (

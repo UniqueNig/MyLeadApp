@@ -31,6 +31,7 @@ export type LeadDTO = {
   };
   whatsappOutreach?: {
     stage: WhatsappStage;
+    openedAt?: string;
     messagedAt?: string;
     followUpDueAt?: string;
     followedUpAt?: string;
@@ -82,6 +83,7 @@ export function serializeLead(lead: LeadDocument): LeadDTO {
     whatsappOutreach: lead.whatsappOutreach
       ? {
           stage: lead.whatsappOutreach.stage,
+          openedAt: lead.whatsappOutreach.openedAt?.toISOString(),
           messagedAt: lead.whatsappOutreach.messagedAt?.toISOString(),
           followUpDueAt: lead.whatsappOutreach.followUpDueAt?.toISOString(),
           followedUpAt: lead.whatsappOutreach.followedUpAt?.toISOString(),

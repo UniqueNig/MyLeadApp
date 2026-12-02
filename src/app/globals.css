@@ -1746,8 +1746,9 @@ html.dark .automation-result-waiting {
     left: 0;
     display: grid;
     height: calc(61px + env(safe-area-inset-bottom));
-    grid-template-columns: repeat(7, 1fr);
-    padding: 5px 5px env(safe-area-inset-bottom);
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    padding: 5px 3px env(safe-area-inset-bottom);
     border-top: 1px solid var(--line);
     background: color-mix(in srgb, var(--surface) 94%, transparent);
     backdrop-filter: blur(16px);
@@ -1761,8 +1762,14 @@ html.dark .automation-result-waiting {
     gap: 4px;
     border-radius: 7px;
     color: var(--muted);
-    font-size: 9px;
+    font-size: 8.5px;
     font-weight: 570;
+  }
+  .mobile-tab span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .mobile-tab svg {
     width: 17px;
@@ -5073,4 +5080,17 @@ html.dark .automation-result-waiting {
 }
 .step-tag-todo {
   color: #c28a4e;
+}
+
+.whatsapp-card-done {
+  border-color: var(--accent);
+  opacity: 0.85;
+}
+.whatsapp-pill-opened {
+  border-color: #c28a4e;
+  color: #c28a4e;
+}
+.whatsapp-actions a[aria-disabled="true"] {
+  pointer-events: none;
+  opacity: 0.5;
 }

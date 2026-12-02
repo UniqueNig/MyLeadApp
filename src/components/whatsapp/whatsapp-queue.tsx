@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   WHATSAPP_STAGE_LABELS,
+  smsLink,
   whatsappLink,
   type WhatsappStage,
 } from "@/lib/whatsapp/outreach";
@@ -18,6 +19,7 @@ export type WhatsappQueueItem = {
   phone: string;
   digits: string;
   stage: WhatsappStage | null;
+  openedAt: string | null;
   messagedAt: string | null;
   followUpDueAt: string | null;
   followUpDue: boolean;
@@ -26,6 +28,29 @@ export type WhatsappQueueItem = {
 };
 
 type Action = WhatsappStage | "reset";
+type Mode = "new" | "followUp" | "waiting" | "replied";
+
+// Steps that move the card to another list; the card shows a confirmation and
+// locks until the page refreshes, so a step can't be recorded twice.
+const MOVES_CARD: Action[] = [
+  "messaged",
+  "followed_up",
+  "replied",
+  "agreed",
+  "declined",
+  "no_response",
+  "not_on_whatsapp",
+];
+
+const DONE_TEXT: Partial<Record<Action, string>> = {
+  messaged: "Marked as sent. It moves to “Waiting for a reply”.",
+  followed_up: "Follow-up recorded. No more messages will be suggested.",
+  replied: "Reply recorded.",
+  agreed: "Great, they agreed. Add their email and permission on the lead.",
+  declined: "Marked as not interested. It won’t be suggested again.",
+  no_response: "Closed with no reply.",
+  not_on_whatsapp: "Marked as not on WhatsApp and removed from the queue.",
+};
 
 function formatDay(value: string) {
   return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(
@@ -33,20 +58,20 @@ function formatDay(value: string) {
   );
 }
 
-function QueueCard({
-  item,
-  mode,
-}: {
-  item: WhatsappQueueItem;
-  mode: "new" | "followUp" | "waiting" | "replied";
-}) {
+function QueueCard({ item, mode }: { item: WhatsappQueueItem; mode: Mode }) {
   const router = useRouter();
   const initialText = mode === "followUp" ? item.followUp : item.opener;
   const [text, setText] = useState(initialText);
+  const [stage, setStage] = useState<WhatsappStage | null>(item.stage);
+  const [openedAt, setOpenedAt] = useState(item.openedAt);
+  const [doneAction, setDoneAction] = useState<Action | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
+  const inFlight = useRef(false);
 
   async function record(action: Action) {
+    if (inFlight.current || doneAction) return;
+    inFlight.current = true;
     setIsSaving(true);
     setError("");
     try {
@@ -60,18 +85,31 @@ function QueueCard({
         setError(result.error ?? "The step could not be saved.");
         return;
       }
+      if (action === "opened") {
+        setStage("opened");
+        setOpenedAt(new Date().toISOString());
+      } else if (action === "reset") {
+        setStage(null);
+        setOpenedAt(null);
+      } else if (MOVES_CARD.includes(action)) {
+        setStage(action);
+        setDoneAction(action);
+      }
       router.refresh();
     } catch {
       setError("Could not reach the app. Check your connection and try again.");
     } finally {
+      inFlight.current = false;
       setIsSaving(false);
     }
   }
 
-  const showMessage = mode === "new" || mode === "followUp";
+  const locked = isSaving || Boolean(doneAction);
+  const opened = stage === "opened";
+  const showMessage = (mode === "new" || mode === "followUp") && !doneAction;
 
   return (
-    <article className="whatsapp-card">
+    <article className={`whatsapp-card${doneAction ? " whatsapp-card-done" : ""}`}>
       <header>
         <div>
           <Link href={`/leads/${item._id}`}>
@@ -81,23 +119,37 @@ function QueueCard({
             {[item.niche, item.city].filter(Boolean).join(" · ")} · {item.phone}
           </small>
         </div>
-        {item.stage ? (
-          <span className="email-status-pill">{WHATSAPP_STAGE_LABELS[item.stage]}</span>
+        {stage ? (
+          <span className={`email-status-pill${opened ? " whatsapp-pill-opened" : ""}`}>
+            {WHATSAPP_STAGE_LABELS[stage]}
+          </span>
         ) : null}
       </header>
 
-      {item.messagedAt && !showMessage ? (
+      {doneAction ? (
+        <p className="form-success" role="status">
+          ✓ {DONE_TEXT[doneAction]}
+        </p>
+      ) : null}
+
+      {opened && openedAt && !doneAction ? (
+        <p className="whatsapp-meta">
+          Opened {formatDay(openedAt)}. Did the message go through?
+        </p>
+      ) : null}
+
+      {item.messagedAt && !showMessage && !doneAction ? (
         <p className="whatsapp-meta">
           Messaged {formatDay(item.messagedAt)}
           {item.followUpDueAt ? ` · follow-up from ${formatDay(item.followUpDueAt)}` : ""}
         </p>
       ) : null}
 
-      {showMessage ? (
+      {showMessage && !opened ? (
         <label className="form-field">
           <span>{mode === "followUp" ? "Follow-up message" : "First message"}</span>
           <textarea
-            rows={4}
+            rows={8}
             maxLength={1000}
             value={text}
             onChange={(event) => setText(event.target.value)}
@@ -105,103 +157,146 @@ function QueueCard({
         </label>
       ) : null}
 
-      <div className="whatsapp-actions">
-        {showMessage ? (
-          <a
-            className="button-primary"
-            href={whatsappLink(item.digits, text)}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Open in WhatsApp ↗
-          </a>
-        ) : null}
-        {mode === "new" ? (
-          <button
-            className="button-quiet"
-            type="button"
-            disabled={isSaving}
-            onClick={() => void record("messaged")}
-          >
-            I sent it
-          </button>
-        ) : null}
-        {mode === "followUp" ? (
-          <>
-            <button
-              className="button-quiet"
-              type="button"
-              disabled={isSaving}
-              onClick={() => void record("followed_up")}
+      {!doneAction ? (
+        <div className="whatsapp-actions">
+          {mode === "new" && !opened ? (
+            <a
+              className="button-primary"
+              href={whatsappLink(item.digits, text)}
+              target="_blank"
+              rel="noreferrer"
+              aria-disabled={locked}
+              onClick={(event) => {
+                if (locked) {
+                  event.preventDefault();
+                  return;
+                }
+                void record("opened");
+              }}
             >
-              I sent the follow-up
+              Open in WhatsApp ↗
+            </a>
+          ) : null}
+          {mode === "followUp" ? (
+            <a
+              className="button-primary"
+              href={whatsappLink(item.digits, text)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open follow-up in WhatsApp ↗
+            </a>
+          ) : null}
+
+          {mode === "new" && opened ? (
+            <button
+              className="button-primary"
+              type="button"
+              disabled={locked}
+              onClick={() => void record("messaged")}
+            >
+              Yes, I sent it
             </button>
+          ) : null}
+          {mode === "new" ? (
             <button
               className="button-quiet"
               type="button"
-              disabled={isSaving}
+              disabled={locked}
+              onClick={() => void record("not_on_whatsapp")}
+            >
+              Not on WhatsApp
+            </button>
+          ) : null}
+          {mode === "new" ? (
+            <a className="button-quiet" href={smsLink(item.digits, text)}>
+              Send as SMS instead
+            </a>
+          ) : null}
+
+          {mode === "followUp" ? (
+            <>
+              <button
+                className="button-quiet"
+                type="button"
+                disabled={locked}
+                onClick={() => void record("followed_up")}
+              >
+                I sent the follow-up
+              </button>
+              <button
+                className="button-quiet"
+                type="button"
+                disabled={locked}
+                onClick={() => void record("no_response")}
+              >
+                Close, no reply
+              </button>
+            </>
+          ) : null}
+          {mode === "waiting" || mode === "followUp" ? (
+            <button
+              className="button-quiet"
+              type="button"
+              disabled={locked}
+              onClick={() => void record("replied")}
+            >
+              They replied
+            </button>
+          ) : null}
+          {mode !== "new" && stage !== "agreed" ? (
+            <>
+              <button
+                className="button-quiet"
+                type="button"
+                disabled={locked}
+                onClick={() => void record("agreed")}
+              >
+                Agreed to an email
+              </button>
+              <button
+                className="button-quiet"
+                type="button"
+                disabled={locked}
+                onClick={() => void record("declined")}
+              >
+                Not interested
+              </button>
+            </>
+          ) : null}
+          {mode === "waiting" && stage === "followed_up" ? (
+            <button
+              className="button-quiet"
+              type="button"
+              disabled={locked}
               onClick={() => void record("no_response")}
             >
               Close, no reply
             </button>
-          </>
-        ) : null}
-        {mode === "waiting" || mode === "followUp" ? (
-          <button
-            className="button-quiet"
-            type="button"
-            disabled={isSaving}
-            onClick={() => void record("replied")}
-          >
-            They replied
-          </button>
-        ) : null}
-        {mode !== "new" && item.stage !== "agreed" ? (
-          <>
+          ) : null}
+          {stage === "agreed" ? (
+            <Link className="button-primary" href={`/leads/${item._id}`}>
+              Add their email and permission →
+            </Link>
+          ) : null}
+          {stage ? (
             <button
-              className="button-quiet"
+              className="button-quiet whatsapp-undo"
               type="button"
-              disabled={isSaving}
-              onClick={() => void record("agreed")}
+              disabled={locked}
+              onClick={() => void record("reset")}
             >
-              Agreed to an email
+              Undo
             </button>
-            <button
-              className="button-quiet"
-              type="button"
-              disabled={isSaving}
-              onClick={() => void record("declined")}
-            >
-              Not interested
-            </button>
-          </>
-        ) : null}
-        {mode === "waiting" && item.stage === "followed_up" ? (
-          <button
-            className="button-quiet"
-            type="button"
-            disabled={isSaving}
-            onClick={() => void record("no_response")}
-          >
-            Close, no reply
-          </button>
-        ) : null}
-        {item.stage === "agreed" ? (
+          ) : null}
+        </div>
+      ) : stage === "agreed" ? (
+        <div className="whatsapp-actions">
           <Link className="button-primary" href={`/leads/${item._id}`}>
             Add their email and permission →
           </Link>
-        ) : null}
-        {item.stage ? (
-          <button
-            className="button-quiet whatsapp-undo"
-            type="button"
-            disabled={isSaving}
-            onClick={() => void record("reset")}
-          >
-            Undo
-          </button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
 
       {error ? (
         <p className="form-error" role="alert">
@@ -221,7 +316,7 @@ function Section({
   title: string;
   hint: string;
   items: WhatsappQueueItem[];
-  mode: "new" | "followUp" | "waiting" | "replied";
+  mode: Mode;
 }) {
   if (!items.length) return null;
   return (
@@ -261,7 +356,7 @@ export function WhatsappQueue({
       (item.stage === "messaged" && !followUpDue.includes(item)) ||
       item.stage === "followed_up",
   );
-  const ready = items.filter((item) => !item.stage);
+  const ready = items.filter((item) => !item.stage || item.stage === "opened");
   const overLimit = messagedToday >= dailySuggestion;
 
   return (
@@ -302,7 +397,7 @@ export function WhatsappQueue({
       />
       <Section
         title="Ready to message"
-        hint="Edit the text if you like, open WhatsApp, send it yourself, then click “I sent it”."
+        hint="Edit the text if you like, then open WhatsApp and send it yourself. Afterwards, confirm it went through. If the number isn’t on WhatsApp, mark it or send an SMS instead."
         items={ready}
         mode="new"
       />

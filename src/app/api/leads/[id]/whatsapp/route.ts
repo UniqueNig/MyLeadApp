@@ -16,7 +16,9 @@ const actionSchema = z.object({ action: z.enum([...WHATSAPP_STAGES, "reset"]) })
 
 // Which stages each action may follow. `undefined` means "not contacted yet".
 const ALLOWED_FROM: Record<WhatsappStage, (WhatsappStage | undefined)[]> = {
-  messaged: [undefined],
+  opened: [undefined],
+  messaged: [undefined, "opened"],
+  not_on_whatsapp: [undefined, "opened", "messaged"],
   followed_up: ["messaged"],
   replied: ["messaged", "followed_up"],
   agreed: ["messaged", "followed_up", "replied"],
@@ -58,6 +60,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
     if (action === "reset") {
       lead.whatsappOutreach = undefined;
     } else {
+      // A repeated click on the same step is harmless; keep the first record.
+      if (current === action) {
+        return NextResponse.json({ lead: serializeLead(lead) });
+      }
       if (!ALLOWED_FROM[action].includes(current)) {
         return NextResponse.json(
           { error: "That step doesn’t follow the current outreach status." },
@@ -66,11 +72,13 @@ export async function POST(request: NextRequest, context: RouteContext) {
       }
       const record = {
         stage: action,
+        openedAt: lead.whatsappOutreach?.openedAt,
         messagedAt: lead.whatsappOutreach?.messagedAt,
         followUpDueAt: lead.whatsappOutreach?.followUpDueAt,
         followedUpAt: lead.whatsappOutreach?.followedUpAt,
         respondedAt: lead.whatsappOutreach?.respondedAt,
       };
+      if (action === "opened") record.openedAt = now;
       if (action === "messaged") {
         record.messagedAt = now;
         record.followUpDueAt = new Date(
@@ -85,7 +93,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
         record.respondedAt ??= now;
         record.followUpDueAt = undefined;
       }
-      if (action === "no_response") record.followUpDueAt = undefined;
+      if (action === "no_response" || action === "not_on_whatsapp") {
+        record.followUpDueAt = undefined;
+      }
       lead.whatsappOutreach = record;
 
       if (

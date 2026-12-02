@@ -5,24 +5,36 @@
 import { observationSentence, strongestSignal } from "@/lib/drafts/observation";
 
 export const WHATSAPP_STAGES = [
+  "opened",
   "messaged",
   "followed_up",
   "replied",
   "agreed",
   "declined",
   "no_response",
+  "not_on_whatsapp",
 ] as const;
 
 export type WhatsappStage = (typeof WHATSAPP_STAGES)[number];
 
 export const WHATSAPP_STAGE_LABELS: Record<WhatsappStage, string> = {
+  opened: "Opened in WhatsApp",
   messaged: "Messaged",
   followed_up: "Followed up once",
   replied: "Replied",
   agreed: "Agreed to an email",
   declined: "Not interested",
   no_response: "No response (closed)",
+  not_on_whatsapp: "Not on WhatsApp",
 };
+
+/** Stages that still need the owner’s attention in the queue. */
+export const ACTIVE_WHATSAPP_STAGES: WhatsappStage[] = [
+  "messaged",
+  "followed_up",
+  "replied",
+  "agreed",
+];
 
 /** Days to wait before the single follow-up nudge. */
 export const FOLLOW_UP_AFTER_DAYS = 4;
@@ -32,6 +44,7 @@ export const SUGGESTED_DAILY_MESSAGES = 15;
 
 export type WhatsappOutreachRecord = {
   stage: WhatsappStage;
+  openedAt?: Date | string;
   messagedAt?: Date | string;
   followUpDueAt?: Date | string;
   followedUpAt?: Date | string;
@@ -66,7 +79,19 @@ function ideaPhrase(pitchAngle?: string) {
   return `a short idea for ${lower}`;
 }
 
-/** The first, permission-asking message. */
+/** Mention the business by name where the generic finding says “your …”. */
+function personalise(sentence: string, companyName: string) {
+  const name = companyName.trim();
+  if (!name) return sentence;
+  return sentence
+    .replace(/\byour business\b/, name)
+    .replace(/\bon your website\b/, `on the ${name} website`)
+    .replace(/^Your website\b/, `The ${name} website`);
+}
+
+const PARAGRAPH_BREAK = "\n\n";
+
+/** The first, permission-asking message, in short paragraphs. */
 export function whatsappOpener(
   lead: MessageLead,
   sender: MessageSender,
@@ -74,27 +99,36 @@ export function whatsappOpener(
 ) {
   const signal = strongestSignal(lead.needSignals);
   const observation = signal
-    ? observationSentence(signal)
-    : `I came across ${lead.companyName}${lead.city ? ` in ${lead.city}` : ""}.`;
+    ? personalise(observationSentence(signal), lead.companyName)
+    : `I came across ${lead.companyName}${lead.city ? ` in ${lead.city}` : ""} and wanted to reach out.`;
   return [
-    `Hello, ${introduction(sender)}`,
-    observation,
+    `Hello ${lead.companyName} team,`,
+    `${introduction(sender)} ${observation}`,
     `Would it be okay if I sent you ${ideaPhrase(pitchAngle)}? Happy to share it here or by email.`,
     "If it’s not useful, no problem at all. Just let me know and I won’t message again.",
-  ].join(" ");
+  ].join(PARAGRAPH_BREAK);
 }
 
 /** The single follow-up, sent only if there was no reply. */
-export function whatsappFollowUp(sender: MessageSender, pitchAngle?: string) {
+export function whatsappFollowUp(
+  lead: Pick<MessageLead, "companyName">,
+  sender: MessageSender,
+  pitchAngle?: string,
+) {
   return [
-    `Hello again, it’s ${sender.senderName}.`,
-    `Just checking whether you’d like ${ideaPhrase(pitchAngle)}.`,
+    `Hello again ${lead.companyName} team,`,
+    `It’s ${sender.senderName}. Just checking whether you’d like ${ideaPhrase(pitchAngle)}.`,
     "If it’s not a priority right now, that’s completely fine and I won’t message again.",
-  ].join(" ");
+  ].join(PARAGRAPH_BREAK);
 }
 
 export function whatsappLink(digits: string, text: string) {
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+}
+
+/** Fallback for numbers that are not on WhatsApp; opens the phone’s SMS app. */
+export function smsLink(digits: string, text: string) {
+  return `sms:+${digits}?body=${encodeURIComponent(text)}`;
 }
 
 export function permissionEvidenceFromWhatsapp(

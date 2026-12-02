@@ -32,6 +32,7 @@ const ContactPermissionSchema = new mongoose.Schema<StoredContactPermission>(
 
 type StoredWhatsappOutreach = {
   stage: WhatsappStage;
+  openedAt?: Date;
   messagedAt?: Date;
   followUpDueAt?: Date;
   followedUpAt?: Date;
@@ -41,6 +42,7 @@ type StoredWhatsappOutreach = {
 const WhatsappOutreachSchema = new mongoose.Schema<StoredWhatsappOutreach>(
   {
     stage: { type: String, enum: WHATSAPP_STAGES, required: true },
+    openedAt: { type: Date },
     messagedAt: { type: Date },
     followUpDueAt: { type: Date },
     followedUpAt: { type: Date },

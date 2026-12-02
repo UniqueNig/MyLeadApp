@@ -63,7 +63,13 @@ export default async function OverviewPage() {
         "whatsappOutreach.stage": "messaged",
         "whatsappOutreach.followUpDueAt": { $lte: now },
       }),
-      Lead.countDocuments({ ...phoneOnly, whatsappOutreach: { $exists: false } }),
+      Lead.countDocuments({
+        ...phoneOnly,
+        $or: [
+          { whatsappOutreach: { $exists: false } },
+          { "whatsappOutreach.stage": "opened" as const },
+        ],
+      }),
       Lead.countDocuments({
         email: { $in: [null, ""] },
         website: { $exists: true, $nin: [null, ""] },

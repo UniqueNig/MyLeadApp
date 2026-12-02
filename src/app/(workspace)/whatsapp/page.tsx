@@ -12,6 +12,7 @@ import { whatsappDigits } from "@/lib/leads/contact-links";
 import { PAGE_SIZES, pageWindow, parsePage } from "@/lib/pagination";
 import { localDayRange } from "@/lib/sending/time";
 import {
+  ACTIVE_WHATSAPP_STAGES,
   SUGGESTED_DAILY_MESSAGES,
   whatsappFollowUp,
   whatsappOpener,
@@ -23,7 +24,7 @@ import { WorkspaceSettings } from "@/models/WorkspaceSettings";
 
 export const metadata = { title: "WhatsApp outreach" };
 
-const OPEN_STAGES: WhatsappStage[] = ["messaged", "followed_up", "replied", "agreed"];
+const OPEN_STAGES: WhatsappStage[] = ACTIVE_WHATSAPP_STAGES;
 
 type PageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -43,7 +44,14 @@ export default async function WhatsappPage({ searchParams }: PageProps) {
     email: { $in: [null, ""] },
     status: { $in: ["new", "qualified"] as LeadStatus[] },
   };
-  const readyFilter = { ...phoneOnly, whatsappOutreach: { $exists: false } };
+  // Not contacted yet, including ones opened in WhatsApp but not confirmed sent.
+  const readyFilter = {
+    ...phoneOnly,
+    $or: [
+      { whatsappOutreach: { $exists: false } },
+      { "whatsappOutreach.stage": "opened" as WhatsappStage },
+    ],
+  };
   const readyTotal = await Lead.countDocuments(readyFilter);
   const pager = pageWindow(readyTotal, parsePage(params.page), PAGE_SIZES.whatsapp);
 
@@ -89,6 +97,7 @@ export default async function WhatsappPage({ searchParams }: PageProps) {
       phone: lead.phone ?? "",
       digits,
       stage: lead.whatsappOutreach?.stage ?? null,
+      openedAt: lead.whatsappOutreach?.openedAt?.toISOString() ?? null,
       messagedAt: lead.whatsappOutreach?.messagedAt?.toISOString() ?? null,
       followUpDueAt: lead.whatsappOutreach?.followUpDueAt?.toISOString() ?? null,
       followUpDue:
@@ -96,7 +105,7 @@ export default async function WhatsappPage({ searchParams }: PageProps) {
         Boolean(lead.whatsappOutreach.followUpDueAt) &&
         lead.whatsappOutreach.followUpDueAt!.getTime() <= now.getTime(),
       opener: whatsappOpener(lead, sender, pitch),
-      followUp: whatsappFollowUp(sender, pitch),
+      followUp: whatsappFollowUp(lead, sender, pitch),
     });
   }
 
