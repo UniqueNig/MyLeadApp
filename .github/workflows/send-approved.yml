@@ -3,6 +3,9 @@ name: Fieldnote approved send queue
 on:
   schedule:
     - cron: "4-59/15 8-14 * * 1-5"
+  # Lets the owner trigger one send attempt from the Actions tab. The app still
+  # applies the send window, spacing, daily cap, permission, and suppression rules.
+  workflow_dispatch:
 
 permissions: {}
 
@@ -24,6 +27,14 @@ jobs:
             https://*) ;;
             *) echo "FIELDNOTE_APP_BASE_URL must start with https://" >&2; exit 1 ;;
           esac
-          curl --fail --silent --show-error --output /dev/null --max-time 100 \
+          # The response only holds a status and reason (no secrets or addresses).
+          result="$(curl --fail --silent --show-error --max-time 100 \
             --request POST "${APP_BASE_URL%/}/api/cron/send" \
-            --header "Authorization: Bearer ${CRON_SECRET}"
+            --header "Authorization: Bearer ${CRON_SECRET}")"
+          echo "Send result: ${result}"
+          {
+            echo "### Send result"
+            echo '```json'
+            echo "${result}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
