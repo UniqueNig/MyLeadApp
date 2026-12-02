@@ -463,9 +463,10 @@ export function ApprovalQueue({
                     </div>
                     {lead.hasPermission ? null : (
                       <p className="form-error" role="note">
-                        No permission to contact is recorded, so this draft cannot be
-                        approved yet.{" "}
-                        <Link href={`/leads/${lead._id}`}>Record it on the lead</Link>.
+                        Your outreach rule needs recorded permission for this address, so
+                        it can’t be approved yet.{" "}
+                        <Link href={`/leads/${lead._id}`}>Record it on the lead</Link> or
+                        change the rule in <Link href="/settings">Settings</Link>.
                       </p>
                     )}
                     <label className="form-field">

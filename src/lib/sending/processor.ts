@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { connectToDatabase } from "@/lib/db";
 import { getAppEnv } from "@/lib/env";
-import { hasContactPermission } from "@/lib/compliance/permission";
+import { isOutreachAllowed } from "@/lib/compliance/permission";
 import { findLeadSuppression } from "@/lib/compliance/suppression";
 import { sendWithResend, ResendSendError } from "@/lib/sending/resend";
 import {
@@ -146,10 +146,10 @@ async function validateForSend(input: {
       error: "The lead email or its public source changed after approval.",
     };
   }
-  if (!hasContactPermission(lead)) {
+  if (!isOutreachAllowed(lead, input.settings.outreachBasis)) {
     return {
       ok: false as const,
-      error: "No contact permission is recorded for this address.",
+      error: "Your outreach rule doesn’t allow this address without recorded permission.",
     };
   }
   if (lead.score < input.settings.scoreThreshold) {

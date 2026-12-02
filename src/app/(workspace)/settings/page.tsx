@@ -29,6 +29,7 @@ const EMPTY_PROFILE: SenderProfileValues = {
   sendWindowEnd: "16:00",
   timeZone: "Africa/Lagos",
   followUpsEnabled: false,
+  outreachBasis: "consent_required",
 };
 
 export default async function SettingsPage() {
@@ -58,6 +59,7 @@ export default async function SettingsPage() {
         sendWindowEnd: settings.sendWindowEnd ?? "16:00",
         timeZone: settings.timeZone ?? "Africa/Lagos",
         followUpsEnabled: settings.followUpsEnabled ?? false,
+        outreachBasis: settings.outreachBasis ?? "consent_required",
       }
     : EMPTY_PROFILE;
 

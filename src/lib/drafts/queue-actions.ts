@@ -2,10 +2,7 @@ import { createHash } from "node:crypto";
 import mongoose from "mongoose";
 import { z } from "zod";
 
-import {
-  hasContactPermission,
-  PERMISSION_REQUIRED_MESSAGE,
-} from "@/lib/compliance/permission";
+import { isOutreachAllowed, outreachBlockedMessage } from "@/lib/compliance/permission";
 import { findLeadSuppression } from "@/lib/compliance/suppression";
 import { EmailDraft } from "@/models/EmailDraft";
 import { Lead } from "@/models/Lead";
@@ -90,11 +87,11 @@ export async function approvePendingDraft(draftId: string) {
       error: "Add the public source page for this email before approving.",
     };
   }
-  if (!hasContactPermission(lead)) {
-    return { ok: false as const, error: PERMISSION_REQUIRED_MESSAGE };
-  }
   const isInitial = draft.sequenceStep === 0;
   const settings = await WorkspaceSettings.findOne({ key: "owner" });
+  if (!isOutreachAllowed(lead, settings?.outreachBasis)) {
+    return { ok: false as const, error: outreachBlockedMessage(settings?.outreachBasis) };
+  }
   const bodyWords = wordCount(draft.body);
   if (isInitial && !(["new", "qualified", "drafted"] as string[]).includes(lead.status)) {
     return {

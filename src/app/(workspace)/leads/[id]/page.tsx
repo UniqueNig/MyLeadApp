@@ -24,6 +24,7 @@ import {
 import { serializeLead } from "@/lib/leads/serialize";
 import { EmailDraft } from "@/models/EmailDraft";
 import { Lead } from "@/models/Lead";
+import { WorkspaceSettings } from "@/models/WorkspaceSettings";
 
 type PageProps = { params: Promise<{ id: string }> };
 
@@ -55,7 +56,10 @@ export default async function LeadDetailPage({ params }: PageProps) {
   if (!document) notFound();
   const lead = serializeLead(document);
   const stage = readinessStage(lead);
-  const steps = readinessSteps(lead);
+  const outreachRules = await WorkspaceSettings.findOne({ key: "owner" })
+    .select("outreachBasis")
+    .lean();
+  const steps = readinessSteps(lead, outreachRules?.outreachBasis);
   const whatsapp = whatsappDigits(lead.phone, lead.country);
   const pendingDraft = await EmailDraft.findOne({
     leadId: document._id,

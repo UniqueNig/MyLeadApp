@@ -125,6 +125,9 @@ export default async function SentPage({ searchParams }: PageProps) {
                       <span className={`sent-status sent-status-${record.status}`}>
                         {statusLabels[record.status] ?? record.status}
                       </span>
+                      {record.repliedAt ? (
+                        <span className="sent-status sent-status-replied">Replied</span>
+                      ) : null}
                     </div>
                     <p>
                       To <strong>{record.to}</strong>
@@ -139,6 +142,12 @@ export default async function SentPage({ searchParams }: PageProps) {
                       ) : null}
                       {lead?.city ? ` · ${lead.city}` : ""}
                     </p>
+                    {record.replySnippet ? (
+                      <blockquote className="sent-reply-snippet">
+                        {record.replySnippet.slice(0, 280)}
+                        {record.replySnippet.length > 280 ? "…" : ""}
+                      </blockquote>
+                    ) : null}
                   </div>
                   <div className="sent-record-meta">
                     <span>

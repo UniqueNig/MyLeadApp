@@ -22,6 +22,7 @@ const DEFAULT_SETTINGS = {
   sendWindowEnd: "16:00",
   timeZone: "Africa/Lagos",
   followUpsEnabled: false,
+  outreachBasis: "consent_required",
 };
 
 export async function GET(request: NextRequest) {
@@ -63,7 +64,12 @@ export async function PUT(request: NextRequest) {
     const settings = await WorkspaceSettings.findOneAndUpdate(
       { key: "owner" },
       { $set: parsed.data, $setOnInsert: { key: "owner" } },
-      { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true },
+      {
+        upsert: true,
+        returnDocument: "after",
+        runValidators: true,
+        setDefaultsOnInsert: true,
+      },
     ).lean();
     return NextResponse.json({ settings });
   } catch {

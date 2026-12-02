@@ -11,11 +11,11 @@ import { checkEndpointRateLimit } from "@/lib/security/rate-limit";
 import { readLimitedBody } from "@/lib/security/read-limited-body";
 import { pauseSending, checkSendingHealth } from "@/lib/sending/state";
 import { verifyResendWebhookSignature } from "@/lib/sending/webhook";
+import { handleInboundEmail, type InboundEmailEvent } from "@/lib/replies/inbound";
 import { EmailDraft } from "@/models/EmailDraft";
 import { Lead } from "@/models/Lead";
 import { SentEmail } from "@/models/SentEmail";
 import { WebhookEvent } from "@/models/WebhookEvent";
-
 
 type ResendTags = Record<string, string> | { name: string; value: string }[];
 type ResendEvent = {
@@ -25,6 +25,8 @@ type ResendEvent = {
     email_id?: string;
     id?: string;
     to?: string | string[];
+    from?: string;
+    subject?: string;
     tags?: ResendTags;
   };
 };
@@ -158,6 +160,10 @@ export async function POST(request: NextRequest) {
     const data = event.data;
     const resendId = data.email_id || data.id;
     const taggedDraftId = draftTag(data.tags);
+    if (type === "email.received") {
+      // A reply to an outreach email (or any mail to the receiving address).
+      await handleInboundEmail(env, data as InboundEmailEvent);
+    }
     const applicable = [
       "email.sent",
       "email.delivered",

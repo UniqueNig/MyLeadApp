@@ -3,6 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
+import {
+  OUTREACH_BASES,
+  OUTREACH_BASIS_LABELS,
+  type OutreachBasis,
+} from "@/lib/compliance/permission";
+
 export type SenderProfileValues = {
   senderName: string;
   senderRole: string;
@@ -20,6 +26,7 @@ export type SenderProfileValues = {
   sendWindowEnd: string;
   timeZone: string;
   followUpsEnabled: boolean;
+  outreachBasis: OutreachBasis;
 };
 
 type FormValues = Omit<SenderProfileValues, "techStack" | "sampleProjects"> & {
@@ -332,6 +339,28 @@ export function SenderProfileForm({
               email, at least 1 business day after the first follow-up. Every message
               waits for your approval. Replies, bounces, opt-outs, and “not interested”
               stop the sequence.
+            </small>
+          </label>
+          <label className="form-field field-wide">
+            <span>Outreach rule</span>
+            <select
+              value={values.outreachBasis}
+              onChange={(event) =>
+                update("outreachBasis", event.target.value as OutreachBasis)
+              }
+            >
+              {OUTREACH_BASES.map((basis) => (
+                <option value={basis} key={basis}>
+                  {OUTREACH_BASIS_LABELS[basis]}
+                </option>
+              ))}
+            </select>
+            <small>
+              Decides when your approval alone can send an email. A recorded permission
+              always counts. Every email keeps the opt-out line and unsubscribe link, and
+              suppressed addresses are never emailed. Cold email to people and businesses
+              may need consent in Nigeria, Ghana, and South Africa; choosing a looser rule
+              is your decision and your risk.
             </small>
           </label>
         </div>

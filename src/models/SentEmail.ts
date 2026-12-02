@@ -28,6 +28,7 @@ export interface SentEmailDocument extends mongoose.Document {
   bouncedAt?: Date;
   complainedAt?: Date;
   repliedAt?: Date;
+  replySnippet?: string;
   unsubscribedAt?: Date;
   error?: string;
   createdAt: Date;
@@ -68,6 +69,7 @@ const SentEmailSchema = new mongoose.Schema<SentEmailDocument>(
     bouncedAt: { type: Date },
     complainedAt: { type: Date },
     repliedAt: { type: Date },
+    replySnippet: { type: String, trim: true, maxlength: 1000 },
     unsubscribedAt: { type: Date },
     error: { type: String, trim: true, maxlength: 500 },
   },
@@ -76,6 +78,7 @@ const SentEmailSchema = new mongoose.Schema<SentEmailDocument>(
 
 SentEmailSchema.index({ status: 1, nextAttemptAt: 1, createdAt: 1 });
 SentEmailSchema.index({ sentAt: -1 });
+SentEmailSchema.index({ to: 1, sentAt: -1 });
 SentEmailSchema.index({ leadId: 1, sequenceStep: 1, sentAt: -1 });
 SentEmailSchema.index({ sequenceStep: 1, sentAt: -1 });
 SentEmailSchema.index(

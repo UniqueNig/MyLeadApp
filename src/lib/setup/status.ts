@@ -110,7 +110,7 @@ export async function getSetupStatus(now = new Date()) {
         ? "Leads are being prepared on schedule."
         : automation?.lastOutcome === "failed"
           ? "The last daily run failed. Check the Daily automation panel below."
-          : "No recent daily run. Trigger it from GitHub Actions or a cron-job.org timer.",
+          : "No recent daily run. The built-in scheduler starts it on weekday mornings once the server has been up; check that APP_BASE_URL is set on Render.",
     },
     {
       key: "first-send",

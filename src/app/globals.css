@@ -5094,3 +5094,20 @@ html.dark .automation-result-waiting {
   pointer-events: none;
   opacity: 0.5;
 }
+
+.sent-status-replied {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+.sent-reply-snippet {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: var(--surface-muted);
+  color: var(--foreground);
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}

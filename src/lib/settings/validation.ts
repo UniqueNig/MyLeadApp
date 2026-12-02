@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { OUTREACH_BASES } from "@/lib/compliance/permission";
+
 const sampleProjectSchema = z
   .object({
     name: z.string().trim().min(1).max(120),
@@ -68,6 +70,7 @@ export const workspaceSettingsInputSchema = z
         }
       }, "Enter a valid IANA time zone."),
     followUpsEnabled: z.boolean().default(false),
+    outreachBasis: z.enum(OUTREACH_BASES).default("consent_required"),
   })
   .superRefine((value, context) => {
     if (value.sendWindowEnd <= value.sendWindowStart) {

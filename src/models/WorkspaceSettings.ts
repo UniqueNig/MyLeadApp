@@ -1,5 +1,7 @@
 import mongoose from "mongoose";
 
+import { OUTREACH_BASES, type OutreachBasis } from "@/lib/compliance/permission";
+
 export type SampleProject = {
   name: string;
   description?: string;
@@ -24,6 +26,7 @@ export interface WorkspaceSettingsDocument extends mongoose.Document {
   sendWindowEnd: string;
   timeZone: string;
   followUpsEnabled: boolean;
+  outreachBasis: OutreachBasis;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -72,6 +75,11 @@ const WorkspaceSettingsSchema = new mongoose.Schema<WorkspaceSettingsDocument>(
     sendWindowEnd: { type: String, match: /^([01]\d|2[0-3]):[0-5]\d$/, default: "16:00" },
     timeZone: { type: String, trim: true, maxlength: 80, default: "Africa/Lagos" },
     followUpsEnabled: { type: Boolean, default: false },
+    outreachBasis: {
+      type: String,
+      enum: OUTREACH_BASES,
+      default: "consent_required",
+    },
   },
   { timestamps: true },
 );

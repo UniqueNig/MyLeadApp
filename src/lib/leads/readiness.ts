@@ -2,7 +2,11 @@
 // technically checked address" so leads without contact data are never mistaken
 // for ready recipients. Client-safe (no server imports).
 
-import { hasContactPermission } from "@/lib/compliance/permission";
+import {
+  hasContactPermission,
+  isOutreachAllowed,
+  type OutreachBasis,
+} from "@/lib/compliance/permission";
 import type { LeadEmailStatus } from "@/lib/leads/constants";
 
 export type ReadinessInput = {
@@ -13,6 +17,7 @@ export type ReadinessInput = {
   email?: string;
   emailSourceUrl?: string;
   emailStatus: LeadEmailStatus;
+  emailType?: "generic" | "personal";
 };
 
 export type ReadinessStage =
@@ -56,7 +61,12 @@ export function readinessStage(lead: ReadinessInput): ReadinessStage {
   return "email_failed";
 }
 
-export function readinessSteps(lead: ReadinessInput): ReadinessStep[] {
+export function readinessSteps(
+  lead: ReadinessInput,
+  outreachBasis?: OutreachBasis,
+): ReadinessStep[] {
+  const recorded = hasContactPermission(lead);
+  const allowedByRule = !recorded && isOutreachAllowed(lead, outreachBasis);
   const checkState: ReadinessStepState = !lead.email
     ? "na"
     : lead.emailStatus === "valid"
@@ -103,8 +113,12 @@ export function readinessSteps(lead: ReadinessInput): ReadinessStep[] {
     {
       key: "permission",
       label: "Permission to contact",
-      state: hasContactPermission(lead) ? "done" : "missing",
-      detail: hasContactPermission(lead) ? "Recorded" : "Not recorded",
+      state: recorded || allowedByRule ? "done" : "missing",
+      detail: recorded
+        ? "Recorded"
+        : allowedByRule
+          ? "Allowed by your outreach rule"
+          : "Not recorded",
     },
   ];
 }

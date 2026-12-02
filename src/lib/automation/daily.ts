@@ -25,9 +25,11 @@ import type { SummaryEmailStatus } from "@/models/DailyAutomationState";
 
 const OWNER_TIME_ZONE = "Africa/Lagos";
 const QUEUE_TARGET = 25;
-const MAX_SEARCH_RESULTS = 10;
-const MAX_LEADS_TO_PROCESS = 8;
-const LEASE_DURATION_MS = 15 * 60 * 1000;
+const TARGETS_PER_RUN = 4;
+const MAX_SEARCH_RESULTS = 20;
+const LEADS_PER_TARGET = 10;
+const MAX_LEADS_TO_PROCESS = 30;
+const LEASE_DURATION_MS = 30 * 60 * 1000;
 
 type DailySummary = {
   profileName?: string;
@@ -259,44 +261,67 @@ async function executeDailyRun(baseUrl: string): Promise<DailySummary> {
     return finalizeSummary(summary);
   }
 
-  const target = await pickNextTarget();
-  if (!target) {
+  // Several niche/city targets per run, rotating through every active profile.
+  const candidateIds: string[] = [];
+  const profileNames = new Set<string>();
+  const visited = new Set<string>();
+  const searchProblems: string[] = [];
+  for (let round = 0; round < TARGETS_PER_RUN; round += 1) {
+    const target = await pickNextTarget();
+    if (!target) break;
+    const targetKey = `${target.profile._id}:${target.niche._id}:${target.city}`;
+    if (visited.has(targetKey)) break;
+    visited.add(targetKey);
+    profileNames.add(target.profile.name);
+
+    // Advance the rotation first so a failed search doesn't block the next target.
+    target.profile.lastRunAt = new Date();
+    target.profile.nextNicheIndex =
+      (target.selectedNicheIndex + 1) % target.profile.nicheIds.length;
+    target.profile.nextCityIndex = (target.cityIndex + 1) % target.profile.cities.length;
+    await target.profile.save();
+
+    let found: { _id: { toString(): string } }[] = [];
+    try {
+      if (round > 0) await new Promise((resolve) => setTimeout(resolve, 5_000));
+      const discovery = await discoverAndImportBusinesses({
+        niche: target.niche,
+        city: target.city,
+        country: target.profile.country,
+        maxResults: MAX_SEARCH_RESULTS,
+      });
+      summary.searched += discovery.searched;
+      summary.imported += discovery.imported;
+      found = [...discovery.leads, ...discovery.updatedLeads];
+    } catch {
+      searchProblems.push(`${target.niche.name} in ${target.city}`);
+    }
+    const backlog = await findBacklogForTarget({
+      niche: target.niche.name,
+      city: target.city,
+      country: target.profile.country,
+      limit: LEADS_PER_TARGET,
+    });
+    for (const lead of [...found, ...backlog].slice(0, LEADS_PER_TARGET)) {
+      const id = lead._id.toString();
+      if (!candidateIds.includes(id)) candidateIds.push(id);
+    }
+  }
+  if (!visited.size) {
     summary.skippedReason =
       "No active saved search profile with an active niche was found.";
     return finalizeSummary(summary);
   }
-  summary.profileName = target.profile.name;
+  summary.profileName = [...profileNames].join(", ").slice(0, 80);
+  if (searchProblems.length) {
+    summary.skippedReason =
+      `The public map service didn’t answer for ${searchProblems.join("; ")}. Those will be retried on a later run.`.slice(
+        0,
+        240,
+      );
+  }
 
-  const discovery = await discoverAndImportBusinesses({
-    niche: target.niche,
-    city: target.city,
-    country: target.profile.country,
-    maxResults: MAX_SEARCH_RESULTS,
-  });
-  summary.searched = discovery.searched;
-  summary.imported = discovery.imported;
-
-  target.profile.lastRunAt = new Date();
-  target.profile.nextNicheIndex =
-    (target.selectedNicheIndex + 1) % target.profile.nicheIds.length;
-  target.profile.nextCityIndex = (target.cityIndex + 1) % target.profile.cities.length;
-  await target.profile.save();
-
-  const backlog = await findBacklogForTarget({
-    niche: target.niche.name,
-    city: target.city,
-    country: target.profile.country,
-    limit: MAX_LEADS_TO_PROCESS,
-  });
-  const candidateIds = [
-    ...new Set(
-      [...discovery.leads, ...discovery.updatedLeads, ...backlog].map((lead) =>
-        lead._id.toString(),
-      ),
-    ),
-  ].slice(0, MAX_LEADS_TO_PROCESS);
-
-  for (const leadId of candidateIds) {
+  for (const leadId of candidateIds.slice(0, MAX_LEADS_TO_PROCESS)) {
     const currentPending = await EmailDraft.countDocuments({
       status: "pending",
     });
@@ -362,7 +387,8 @@ export async function runDailyAutomation(baseUrl: string) {
     const email = await sendDailySummaryEmail(day, summary);
     summary.summaryEmailStatus = email.status;
     if (email.status === "failed") summary.summaryEmailError = email.error;
-    const outcome = summary.skippedReason ? "skipped" : "completed";
+    const didWork = summary.searched + summary.enriched + summary.draftsCreated > 0;
+    const outcome = summary.skippedReason && !didWork ? "skipped" : "completed";
     await finishDailyLease(lease.lockId, day, { outcome, summary });
     return { status: outcome, summary } as const;
   } catch (error) {
