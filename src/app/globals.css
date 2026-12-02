@@ -4985,3 +4985,15 @@ html.dark .automation-result-waiting {
   color: var(--accent-deep);
   font-weight: 650;
 }
+
+.send-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.send-now p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+}

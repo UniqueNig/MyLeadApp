@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 
+import { SendNowButton } from "@/components/settings/send-now-button";
 import { connectToDatabase } from "@/lib/db";
 import { EmailDraft } from "@/models/EmailDraft";
 import { SendingState } from "@/models/SendingState";
@@ -83,6 +84,8 @@ export default async function SentPage() {
         </div>
         <Link href="/queue">Review drafts →</Link>
       </section>
+
+      <SendNowButton disabled={approvedCount === 0} />
 
       <section className="sent-record-list" aria-label="Email activity">
         <div className="sent-record-heading">
