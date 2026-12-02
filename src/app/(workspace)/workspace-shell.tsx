@@ -5,12 +5,20 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 type IconName =
-  "overview" | "queue" | "leads" | "search" | "suppression" | "sent" | "settings";
+  | "overview"
+  | "queue"
+  | "leads"
+  | "whatsapp"
+  | "search"
+  | "suppression"
+  | "sent"
+  | "settings";
 
 const navItems: { label: string; href: string; icon: IconName; available: boolean }[] = [
   { label: "Overview", href: "/", icon: "overview", available: true },
   { label: "Approval queue", href: "/queue", icon: "queue", available: true },
   { label: "Leads", href: "/leads", icon: "leads", available: true },
+  { label: "WhatsApp", href: "/whatsapp", icon: "whatsapp", available: true },
   { label: "Find leads", href: "/search", icon: "search", available: true },
   { label: "Suppression", href: "/suppression", icon: "suppression", available: true },
   { label: "Sent", href: "/sent", icon: "sent", available: true },
@@ -48,6 +56,9 @@ function NavIcon({ name }: { name: IconName }) {
     ),
     suppression: (
       <path d="M12 3 20 6v5c0 4.8-3.2 8-8 10-4.8-2-8-5.2-8-10V6zM9 12l2 2 4-4" />
+    ),
+    whatsapp: (
+      <path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 20.5l1.6-5.5A8.4 8.4 0 1 1 21 11.5Z" />
     ),
     sent: (
       <>

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 
+import { BulkResearch } from "@/components/leads/bulk-research";
 import { LeadToolbar } from "@/components/leads/lead-toolbar";
 import { connectToDatabase } from "@/lib/db";
 import {
@@ -19,10 +20,13 @@ import { leadListQuerySchema } from "@/lib/leads/validation";
 import { Lead, type LeadDocument } from "@/models/Lead";
 
 const PRESENT = { $exists: true, $nin: [null, ""] };
+const MISSING = { $in: [null, ""] };
 
 type LeadListFilter = {
   status?: LeadDocument["status"];
-  email?: typeof PRESENT | { $in: (string | null)[] };
+  email?: typeof PRESENT | typeof MISSING;
+  website?: typeof PRESENT | typeof MISSING;
+  phone?: typeof PRESENT | typeof MISSING;
   emailSourceUrl?: typeof PRESENT;
   emailStatus?: LeadDocument["emailStatus"];
   $or?: Array<
@@ -64,8 +68,21 @@ export default async function LeadsPage({ searchParams }: PageProps) {
   const contact = parsedFilters.success ? (parsedFilters.data.contact ?? "") : "";
   const filter: LeadListFilter = {};
   if (status) filter.status = status;
-  if (contact === "no_email") filter.email = { $in: [null, ""] };
+  if (contact === "no_email") filter.email = MISSING;
   if (contact === "has_email") filter.email = PRESENT;
+  if (contact === "website_no_email") {
+    filter.email = MISSING;
+    filter.website = PRESENT;
+  }
+  if (contact === "phone_only") {
+    filter.email = MISSING;
+    filter.phone = PRESENT;
+  }
+  if (contact === "no_contact") {
+    filter.email = MISSING;
+    filter.website = MISSING;
+    filter.phone = MISSING;
+  }
   if (contact === "ready") {
     filter.email = PRESENT;
     filter.emailSourceUrl = PRESENT;
@@ -133,6 +150,19 @@ export default async function LeadsPage({ searchParams }: PageProps) {
           {!parsedFilters.success ? (
             <p className="filter-error" role="status">
               One of those filters wasn’t recognized. Showing all leads.
+            </p>
+          ) : null}
+          {contact === "website_no_email" ? (
+            <BulkResearch
+              leadIds={leads
+                .filter((lead) => !lead.enrichedAt && lead.website)
+                .map((lead) => lead._id)}
+            />
+          ) : null}
+          {contact === "phone_only" && leads.length ? (
+            <p className="bulk-research">
+              These businesses list a phone but no email.{" "}
+              <Link href="/whatsapp">Open the WhatsApp outreach queue →</Link>
             </p>
           ) : null}
           <div className="leads-list-heading">

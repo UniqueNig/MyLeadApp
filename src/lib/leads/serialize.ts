@@ -1,5 +1,6 @@
 import type { LeadEmailStatus, LeadEmailType, LeadStatus } from "@/lib/leads/constants";
 import type { PermissionBasis } from "@/lib/compliance/permission";
+import type { WhatsappStage } from "@/lib/whatsapp/outreach";
 import type { LeadDocument } from "@/models/Lead";
 
 export type LeadDTO = {
@@ -27,6 +28,13 @@ export type LeadDTO = {
     basis: PermissionBasis;
     evidence: string;
     recordedAt: string;
+  };
+  whatsappOutreach?: {
+    stage: WhatsappStage;
+    messagedAt?: string;
+    followUpDueAt?: string;
+    followedUpAt?: string;
+    respondedAt?: string;
   };
   needSignals: { key: string; value: boolean; evidence?: string }[];
   websiteSnapshot?: string;
@@ -69,6 +77,15 @@ export function serializeLead(lead: LeadDocument): LeadDTO {
           basis: lead.contactPermission.basis,
           evidence: lead.contactPermission.evidence,
           recordedAt: lead.contactPermission.recordedAt.toISOString(),
+        }
+      : undefined,
+    whatsappOutreach: lead.whatsappOutreach
+      ? {
+          stage: lead.whatsappOutreach.stage,
+          messagedAt: lead.whatsappOutreach.messagedAt?.toISOString(),
+          followUpDueAt: lead.whatsappOutreach.followUpDueAt?.toISOString(),
+          followedUpAt: lead.whatsappOutreach.followedUpAt?.toISOString(),
+          respondedAt: lead.whatsappOutreach.respondedAt?.toISOString(),
         }
       : undefined,
     needSignals: lead.needSignals.map((signal) => ({

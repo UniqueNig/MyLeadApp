@@ -1,15 +1,22 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { contactSearchLinks, whatsappDigits } from "@/lib/leads/contact-links";
 import type { LeadDTO } from "@/lib/leads/serialize";
+import { WHATSAPP_STAGE_LABELS } from "@/lib/whatsapp/outreach";
 
 export function LeadContactFinder({ lead }: { lead: LeadDTO }) {
   const router = useRouter();
+  const whatsapp = whatsappDigits(lead.phone, lead.country);
+  const outreachStage = lead.whatsappOutreach?.stage;
   const [email, setEmail] = useState("");
-  const [sourceUrl, setSourceUrl] = useState("");
+  // An address given in a WhatsApp reply is recorded against that chat.
+  const [sourceUrl, setSourceUrl] = useState(
+    outreachStage === "agreed" && whatsapp ? `https://wa.me/${whatsapp}` : "",
+  );
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -17,7 +24,6 @@ export function LeadContactFinder({ lead }: { lead: LeadDTO }) {
   if (lead.email) return null;
 
   const links = contactSearchLinks(lead);
-  const whatsapp = whatsappDigits(lead.phone, lead.country);
 
   async function save() {
     setIsSaving(true);
@@ -76,15 +82,19 @@ export function LeadContactFinder({ lead }: { lead: LeadDTO }) {
           {whatsapp ? (
             <>
               {" · "}
-              <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noreferrer">
-                Open in WhatsApp ↗
-              </a>
+              <Link href="/whatsapp">
+                {outreachStage
+                  ? `WhatsApp: ${WHATSAPP_STAGE_LABELS[outreachStage].toLocaleLowerCase("en")}`
+                  : "Message from the WhatsApp queue"}{" "}
+                →
+              </Link>
             </>
           ) : null}
           <br />
           <small>
-            Use this for a short personal message asking if you may email them, not for a
-            sales pitch.
+            {outreachStage === "agreed"
+              ? "They agreed on WhatsApp. Add the email they gave you below; the chat link is kept as its source."
+              : "The WhatsApp queue prepares a short personal message asking if you may email them."}
           </small>
         </p>
       ) : null}

@@ -4882,3 +4882,106 @@ html.dark .automation-result-waiting {
 .contact-finder-phone small {
   color: var(--muted);
 }
+
+.whatsapp-summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.whatsapp-summary strong {
+  font-size: 22px;
+}
+.whatsapp-summary p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+.whatsapp-summary-warn {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+.whatsapp-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.whatsapp-section-heading h2 {
+  margin: 0;
+  font-size: 14px;
+}
+.whatsapp-section-heading h2 span {
+  color: var(--muted);
+  font-weight: 500;
+}
+.whatsapp-section-heading p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+}
+.whatsapp-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 10px;
+}
+.whatsapp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.whatsapp-card header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.whatsapp-card header div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.whatsapp-card header strong {
+  color: var(--foreground);
+  font-size: 12px;
+}
+.whatsapp-card header small,
+.whatsapp-meta {
+  color: var(--muted);
+  font-size: 9px;
+}
+.whatsapp-card textarea {
+  resize: vertical;
+}
+.whatsapp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.whatsapp-undo {
+  margin-left: auto;
+  opacity: 0.75;
+}
+.bulk-research {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  font-size: 10px;
+}
+.bulk-research p {
+  margin: 0;
+  color: var(--muted);
+}
+.bulk-research a {
+  color: var(--accent-deep);
+  font-weight: 650;
+}

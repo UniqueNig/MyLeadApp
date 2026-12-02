@@ -13,6 +13,7 @@ import {
   type ContactPermissionRecord,
   type PermissionBasis,
 } from "@/lib/compliance/permission";
+import { WHATSAPP_STAGES, type WhatsappStage } from "@/lib/whatsapp/outreach";
 
 type StoredContactPermission = ContactPermissionRecord & {
   basis: PermissionBasis;
@@ -25,6 +26,25 @@ const ContactPermissionSchema = new mongoose.Schema<StoredContactPermission>(
     basis: { type: String, enum: PERMISSION_BASES, required: true },
     evidence: { type: String, required: true, trim: true, maxlength: 500 },
     recordedAt: { type: Date, required: true },
+  },
+  { _id: false },
+);
+
+type StoredWhatsappOutreach = {
+  stage: WhatsappStage;
+  messagedAt?: Date;
+  followUpDueAt?: Date;
+  followedUpAt?: Date;
+  respondedAt?: Date;
+};
+
+const WhatsappOutreachSchema = new mongoose.Schema<StoredWhatsappOutreach>(
+  {
+    stage: { type: String, enum: WHATSAPP_STAGES, required: true },
+    messagedAt: { type: Date },
+    followUpDueAt: { type: Date },
+    followedUpAt: { type: Date },
+    respondedAt: { type: Date },
   },
   { _id: false },
 );
@@ -55,6 +75,7 @@ export interface LeadDocument extends mongoose.Document {
   emailFoundAt?: Date;
   emailStatus: LeadEmailStatus;
   contactPermission?: StoredContactPermission;
+  whatsappOutreach?: StoredWhatsappOutreach;
   needSignals: NeedSignal[];
   websiteSnapshot?: string;
   detectedTools: string[];
@@ -104,6 +125,7 @@ const LeadSchema = new mongoose.Schema<LeadDocument>(
       required: true,
     },
     contactPermission: { type: ContactPermissionSchema },
+    whatsappOutreach: { type: WhatsappOutreachSchema },
     needSignals: { type: [NeedSignalSchema], default: [] },
     websiteSnapshot: { type: String, maxlength: 4000 },
     detectedTools: { type: [String], default: [] },

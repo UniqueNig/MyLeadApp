@@ -8,6 +8,7 @@ import type { LeadEmailStatus } from "@/lib/leads/constants";
 export type ReadinessInput = {
   contactPermission?: { email: string } | null;
   website?: string;
+  phone?: string;
   enrichedAt?: string | Date;
   email?: string;
   emailSourceUrl?: string;
@@ -16,6 +17,7 @@ export type ReadinessInput = {
 
 export type ReadinessStage =
   | "no_contact"
+  | "phone_only"
   | "needs_research"
   | "no_public_email"
   | "email_no_source"
@@ -24,7 +26,8 @@ export type ReadinessStage =
   | "ready";
 
 export const READINESS_LABELS: Record<ReadinessStage, string> = {
-  no_contact: "No website or email listed",
+  no_contact: "No website, email, or phone listed",
+  phone_only: "Phone only: try WhatsApp",
   needs_research: "Website not researched yet",
   no_public_email: "No public email on website",
   email_no_source: "Email source page missing",
@@ -44,7 +47,7 @@ export type ReadinessStep = {
 
 export function readinessStage(lead: ReadinessInput): ReadinessStage {
   if (!lead.email) {
-    if (!lead.website) return "no_contact";
+    if (!lead.website) return lead.phone ? "phone_only" : "no_contact";
     return lead.enrichedAt ? "no_public_email" : "needs_research";
   }
   if (!lead.emailSourceUrl) return "email_no_source";
@@ -106,11 +109,21 @@ export function readinessSteps(lead: ReadinessInput): ReadinessStep[] {
   ];
 }
 
-export const CONTACT_FILTERS = ["ready", "has_email", "no_email"] as const;
+export const CONTACT_FILTERS = [
+  "ready",
+  "has_email",
+  "website_no_email",
+  "phone_only",
+  "no_contact",
+  "no_email",
+] as const;
 export type ContactFilter = (typeof CONTACT_FILTERS)[number];
 
 export const CONTACT_FILTER_LABELS: Record<ContactFilter, string> = {
   ready: "Email ready for a draft",
   has_email: "Has a published email",
+  website_no_email: "Website, no email yet (research it)",
+  phone_only: "Phone, no email (WhatsApp)",
+  no_contact: "No website, email, or phone",
   no_email: "No email found",
 };

@@ -10,6 +10,7 @@ import {
   type PermissionBasis,
 } from "@/lib/compliance/permission";
 import type { LeadDTO } from "@/lib/leads/serialize";
+import { permissionEvidenceFromWhatsapp } from "@/lib/whatsapp/outreach";
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("en-GB", {
@@ -21,8 +22,13 @@ function formatDate(value: string) {
 
 export function LeadPermission({ lead }: { lead: LeadDTO }) {
   const router = useRouter();
-  const [basis, setBasis] = useState<PermissionBasis | "">("");
-  const [evidence, setEvidence] = useState("");
+  const agreedOnWhatsapp = lead.whatsappOutreach?.stage === "agreed";
+  const [basis, setBasis] = useState<PermissionBasis | "">(
+    agreedOnWhatsapp ? "consent" : "",
+  );
+  const [evidence, setEvidence] = useState(
+    agreedOnWhatsapp ? permissionEvidenceFromWhatsapp(lead.whatsappOutreach) : "",
+  );
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
 
