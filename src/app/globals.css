@@ -4862,3 +4862,23 @@ html.dark .automation-result-waiting {
 .lead-permission-form textarea {
   resize: vertical;
 }
+
+.contact-finder-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+.contact-finder-phone {
+  margin: 12px 0 0;
+  font-size: 10px;
+  line-height: 1.6;
+}
+.contact-finder-phone a,
+.lead-facts-list dd a {
+  color: var(--accent-deep);
+  font-weight: 650;
+}
+.contact-finder-phone small {
+  color: var(--muted);
+}

@@ -6,6 +6,7 @@ import mongoose from "mongoose";
 
 import { LeadForm } from "@/components/leads/lead-form";
 import { LeadEnrichment } from "@/components/leads/lead-enrichment";
+import { LeadContactFinder } from "@/components/leads/lead-contact-finder";
 import { LeadCompliance } from "@/components/leads/lead-compliance";
 import { LeadPermission } from "@/components/leads/lead-permission";
 import { LeadDraft } from "@/components/leads/lead-draft";
@@ -13,6 +14,7 @@ import { LeadStatusActions } from "@/components/leads/lead-status-actions";
 import { connectToDatabase } from "@/lib/db";
 import { serializeEmailDraft } from "@/lib/drafts/serialize";
 import { EMAIL_STATUS_LABELS, LEAD_STATUS_LABELS } from "@/lib/leads/constants";
+import { whatsappDigits } from "@/lib/leads/contact-links";
 import {
   READINESS_LABELS,
   readinessStage,
@@ -54,6 +56,7 @@ export default async function LeadDetailPage({ params }: PageProps) {
   const lead = serializeLead(document);
   const stage = readinessStage(lead);
   const steps = readinessSteps(lead);
+  const whatsapp = whatsappDigits(lead.phone, lead.country);
   const pendingDraft = await EmailDraft.findOne({
     leadId: document._id,
     sequenceStep: 0,
@@ -93,6 +96,7 @@ export default async function LeadDetailPage({ params }: PageProps) {
       <div className="lead-detail-layout">
         <section className="lead-detail-editor-card">
           <LeadEnrichment lead={lead} />
+          <LeadContactFinder lead={lead} />
           <LeadCompliance lead={lead} />
           <LeadPermission lead={lead} />
           <LeadDraft
@@ -159,6 +163,29 @@ export default async function LeadDetailPage({ params }: PageProps) {
             <div>
               <dt>Website domain</dt>
               <dd>{lead.domain ?? "Not added"}</dd>
+            </div>
+            <div>
+              <dt>Phone</dt>
+              <dd>
+                {lead.phone ? (
+                  <>
+                    <a href={`tel:${lead.phone.split(/[;,/]/)[0].trim()}`}>
+                      {lead.phone}
+                    </a>
+                    {whatsapp ? (
+                      <a
+                        href={`https://wa.me/${whatsapp}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        WhatsApp ↗
+                      </a>
+                    ) : null}
+                  </>
+                ) : (
+                  "Not listed"
+                )}
+              </dd>
             </div>
             <div>
               <dt>Lead score</dt>

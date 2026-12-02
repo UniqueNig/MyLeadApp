@@ -1,4 +1,8 @@
-import { analyzeLeadWebsite, analyzeLeadWithoutWebsite } from "@/lib/enrichment/analyze";
+import {
+  analyzeLeadWebsite,
+  analyzeLeadWithoutWebsite,
+  emailTypeFor,
+} from "@/lib/enrichment/analyze";
 import { fetchPublicWebsite } from "@/lib/enrichment/safe-website";
 import type { LeadDocument } from "@/models/Lead";
 import { Niche } from "@/models/Niche";
@@ -35,6 +39,7 @@ export async function enrichLeadDocument(lead: LeadDocument) {
     lead.emailFoundAt = new Date();
     lead.emailStatus = "unverified";
   }
+  if (lead.email && !lead.emailType) lead.emailType = emailTypeFor(lead.email);
   if (!lead.contactName && enrichment.contactName) {
     lead.contactName = enrichment.contactName;
     lead.contactRole = enrichment.contactRole;

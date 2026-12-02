@@ -3,6 +3,7 @@ import { Lead } from "@/models/Lead";
 import type { LeadDocument } from "@/models/Lead";
 import type { NicheDocument } from "@/models/Niche";
 import { searchOpenStreetMap } from "@/lib/discovery/osm";
+import { emailTypeFor } from "@/lib/enrichment/analyze";
 import { isDuplicateKeyError } from "@/lib/leads/errors";
 import { domainFromWebsite, escapeRegex } from "@/lib/leads/normalize";
 
@@ -77,6 +78,7 @@ export async function discoverAndImportBusinesses(input: {
           updates.emailSourceUrl = business.emailSourceUrl;
           updates.emailFoundAt = new Date();
           updates.emailStatus = "unverified";
+          updates.emailType = emailTypeFor(business.email);
         }
         if (
           !existingLead.website &&
@@ -110,6 +112,7 @@ export async function discoverAndImportBusinesses(input: {
         source: "openstreetmap",
         emailFoundAt: business.email ? new Date() : undefined,
         emailStatus: "unverified",
+        emailType: business.email ? emailTypeFor(business.email) : undefined,
         needSignals: business.website
           ? []
           : [

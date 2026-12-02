@@ -98,7 +98,7 @@ function cleanEmail(value: string) {
   return email;
 }
 
-function emailTypeFor(email: string) {
+export function emailTypeFor(email: string) {
   const localPart = email.split("@")[0].split("+")[0].replace(/[._-]/g, "");
   return GENERIC_EMAIL_NAMES.has(localPart) ? "generic" : "personal";
 }
