@@ -1,4 +1,5 @@
 import { BusinessExclusion } from "@/models/BusinessExclusion";
+import { DismissedPlace } from "@/models/DismissedPlace";
 import { Lead } from "@/models/Lead";
 import type { LeadDocument } from "@/models/Lead";
 import type { NicheDocument } from "@/models/Niche";
@@ -20,7 +21,21 @@ export async function discoverAndImportBusinesses(input: {
     input.maxResults,
   );
   const exclusions = await BusinessExclusion.find().lean();
+  // Places removed earlier as unreachable stay out, unless the listing now has
+  // an email or website worth another look.
+  const dismissed = new Set(
+    (
+      await DismissedPlace.find({
+        placeId: { $in: discovery.businesses.map((business) => business.placeId) },
+      })
+        .select({ placeId: 1 })
+        .lean()
+    ).map((place) => place.placeId),
+  );
   const eligibleBusinesses = discovery.businesses.filter((business) => {
+    if (dismissed.has(business.placeId) && !business.email && !business.website) {
+      return false;
+    }
     const name = business.companyName.toLocaleLowerCase("en");
     const domain = domainFromWebsite(business.website);
     return !exclusions.some((exclusion) =>
@@ -45,14 +60,10 @@ export async function discoverAndImportBusinesses(input: {
         }).select({ placeId: 1, domain: 1, website: 1, email: 1, phone: 1, address: 1 })
       : [];
   const existingByPlace = new Map(
-    existing
-      .filter((lead) => lead.placeId)
-      .map((lead) => [lead.placeId!, lead] as const),
+    existing.filter((lead) => lead.placeId).map((lead) => [lead.placeId!, lead] as const),
   );
   const existingByDomain = new Map(
-    existing
-      .filter((lead) => lead.domain)
-      .map((lead) => [lead.domain!, lead] as const),
+    existing.filter((lead) => lead.domain).map((lead) => [lead.domain!, lead] as const),
   );
   const seenPlaces = new Set<string>();
   const seenDomains = new Set<string>();

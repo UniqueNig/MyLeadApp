@@ -22,6 +22,7 @@ export async function sendWithResend(input: {
   replyTo: string;
   subject: string;
   text: string;
+  html?: string;
   unsubscribeUrl: string;
   draftId: string;
   leadId: string;
@@ -64,6 +65,7 @@ export async function sendWithResend(input: {
         reply_to: input.replyTo,
         subject: input.subject,
         text: input.text,
+        ...(input.html ? { html: input.html } : {}),
         headers: {
           "List-Unsubscribe": `<${oneClickUnsubscribeUrl}>`,
           "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",

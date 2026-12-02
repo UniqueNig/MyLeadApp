@@ -379,6 +379,9 @@ export default async function OverviewPage() {
                 {automation.lastSummary.replies ?? 0} replies and{" "}
                 {automation.lastSummary.bounces ?? 0} bounces today
               </li>
+              {automation.lastSummary.removedLeads ? (
+                <li>{automation.lastSummary.removedLeads} unreachable leads removed</li>
+              ) : null}
             </ul>
           ) : null}
           {automation?.lastSummary?.summaryEmailStatus === "failed" ? (

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { connectToDatabase } from "@/lib/db";
 import { getAppEnv } from "@/lib/env";
 import { isOutreachAllowed } from "@/lib/compliance/permission";
+import { renderOutreachEmailHtml } from "@/lib/email/templates";
 import { findLeadSuppression } from "@/lib/compliance/suppression";
 import { sendWithResend, ResendSendError } from "@/lib/sending/resend";
 import {
@@ -497,6 +498,17 @@ export async function runSendingAutomation(baseUrl: string): Promise<SendingResu
         replyTo: replyTo!,
         subject: immediatelyEligible.draft.subject,
         text: immediatelyEligible.draft.body,
+        html: renderOutreachEmailHtml({
+          subject: immediatelyEligible.draft.subject,
+          body: immediatelyEligible.draft.body,
+          sender: {
+            name: settings.senderName,
+            role: settings.senderRole,
+            portfolioUrl: settings.portfolioUrl,
+            postalAddress: settings.postalAddress,
+          },
+          unsubscribeUrl: immediatelyEligible.unsubscribeUrl,
+        }),
         unsubscribeUrl: immediatelyEligible.unsubscribeUrl,
         draftId,
         leadId,

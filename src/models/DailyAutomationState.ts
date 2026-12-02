@@ -33,6 +33,7 @@ export interface DailyAutomationStateDocument extends mongoose.Document {
     summaryEmailStatus: SummaryEmailStatus;
     summaryEmailError?: string;
     failedLeads: number;
+    removedLeads?: number;
     noDraftReasons?: NoDraftReasonCounts;
     pendingBefore: number;
     pendingAfter: number;
@@ -75,6 +76,7 @@ const DailyAutomationStateSchema = new mongoose.Schema<DailyAutomationStateDocum
       },
       summaryEmailError: { type: String, trim: true, maxlength: 240 },
       failedLeads: { type: Number, min: 0, default: 0 },
+      removedLeads: { type: Number, min: 0, default: 0 },
       noDraftReasons: { type: NoDraftReasonsSchema },
       pendingBefore: { type: Number, min: 0, default: 0 },
       pendingAfter: { type: Number, min: 0, default: 0 },

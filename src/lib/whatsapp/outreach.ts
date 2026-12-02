@@ -2,7 +2,7 @@
 // Fieldnote only prepares the text and a wa.me link; the owner sends every
 // message from their own WhatsApp. Client-safe (no server imports).
 
-import { observationSentence, strongestSignal } from "@/lib/drafts/observation";
+import { leadFinding, senderIntro } from "@/lib/drafts/findings";
 
 export const WHATSAPP_STAGES = [
   "opened",
@@ -61,63 +61,36 @@ type MessageLead = {
 
 type MessageSender = { senderName: string; senderRole: string };
 
-function article(word: string) {
-  return /^[aeiou]/i.test(word.trim()) ? "an" : "a";
-}
-
-function introduction(sender: MessageSender) {
-  const role = sender.senderRole.trim();
-  return role
-    ? `I’m ${sender.senderName}, ${article(role)} ${role.toLocaleLowerCase("en")}.`
-    : `I’m ${sender.senderName}.`;
-}
-
-function ideaPhrase(pitchAngle?: string) {
-  const angle = pitchAngle?.trim().replace(/[.!?]+$/, "");
-  if (!angle) return "a short idea for your business online";
-  const lower = angle.charAt(0).toLocaleLowerCase("en") + angle.slice(1);
-  return `a short idea for ${lower}`;
-}
-
-/** Mention the business by name where the generic finding says “your …”. */
-function personalise(sentence: string, companyName: string) {
-  const name = companyName.trim();
-  if (!name) return sentence;
-  return sentence
-    .replace(/\byour business\b/, name)
-    .replace(/\bon your website\b/, `on the ${name} website`)
-    .replace(/^Your website\b/, `The ${name} website`);
-}
-
 const PARAGRAPH_BREAK = "\n\n";
 
-/** The first, permission-asking message, in short paragraphs. */
+/**
+ * The first, permission-asking message: what we noticed, why it matters to
+ * them, and the specific fix, in short paragraphs.
+ */
 export function whatsappOpener(
   lead: MessageLead,
   sender: MessageSender,
   pitchAngle?: string,
 ) {
-  const signal = strongestSignal(lead.needSignals);
-  const observation = signal
-    ? personalise(observationSentence(signal), lead.companyName)
-    : `I came across ${lead.companyName}${lead.city ? ` in ${lead.city}` : ""} and wanted to reach out.`;
+  const finding = leadFinding(lead, pitchAngle);
   return [
     `Hello ${lead.companyName} team,`,
-    `${introduction(sender)} ${observation}`,
-    `Would it be okay if I sent you ${ideaPhrase(pitchAngle)}? Happy to share it here or by email.`,
-    "If it’s not useful, no problem at all. Just let me know and I won’t message again.",
+    `${senderIntro(sender.senderName, sender.senderRole)} ${finding.observation} ${finding.impact}`.trim(),
+    `Would it help if I sent you a short idea for ${finding.idea}? Happy to share it here or by email.`,
+    "If not, no problem at all. Just let me know and I won’t message again.",
   ].join(PARAGRAPH_BREAK);
 }
 
 /** The single follow-up, sent only if there was no reply. */
 export function whatsappFollowUp(
-  lead: Pick<MessageLead, "companyName">,
+  lead: MessageLead,
   sender: MessageSender,
   pitchAngle?: string,
 ) {
+  const finding = leadFinding(lead, pitchAngle);
   return [
     `Hello again ${lead.companyName} team,`,
-    `It’s ${sender.senderName}. Just checking whether you’d like ${ideaPhrase(pitchAngle)}.`,
+    `It’s ${sender.senderName.trim().split(/\s+/)[0]}. Just checking whether you’d like that short idea for ${finding.idea}.`,
     "If it’s not a priority right now, that’s completely fine and I won’t message again.",
   ].join(PARAGRAPH_BREAK);
 }

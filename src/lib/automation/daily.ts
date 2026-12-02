@@ -12,6 +12,7 @@ import {
   findBacklogForTarget,
 } from "@/lib/discovery/run-search";
 import { enrichLeadDocument } from "@/lib/enrichment/run";
+import { removeUnreachableLeads } from "@/lib/leads/cleanup";
 import { verifyLeadDocument } from "@/lib/email/verify-lead";
 import { DailyAutomationState } from "@/models/DailyAutomationState";
 import { EmailDraft } from "@/models/EmailDraft";
@@ -45,6 +46,7 @@ type DailySummary = {
   summaryEmailStatus: SummaryEmailStatus;
   summaryEmailError?: string;
   failedLeads: number;
+  removedLeads: number;
   noDraftReasons: NoDraftReasonCounts;
   pendingBefore: number;
   pendingAfter: number;
@@ -232,6 +234,13 @@ async function processLead(
 }
 
 async function executeDailyRun(baseUrl: string): Promise<DailySummary> {
+  // Tidy the lead list first: drop discovered leads nobody can contact.
+  let removedLeads = 0;
+  try {
+    removedLeads = await removeUnreachableLeads();
+  } catch {
+    // Cleanup is housekeeping; never block preparation on it.
+  }
   const pendingBefore = await EmailDraft.countDocuments({
     status: "pending",
   });
@@ -247,6 +256,7 @@ async function executeDailyRun(baseUrl: string): Promise<DailySummary> {
     bounces: 0,
     summaryEmailStatus: "not_configured",
     failedLeads: 0,
+    removedLeads,
     noDraftReasons: {},
     pendingBefore,
     pendingAfter: pendingBefore,

@@ -3,6 +3,7 @@
 // prospect's reply lands here: Fieldnote marks the conversation as replied
 // (which stops follow-ups) and forwards the reply to the owner's own inbox.
 
+import { renderReplyNotificationHtml } from "@/lib/email/templates";
 import type { AppEnv } from "@/lib/env";
 import { Lead } from "@/models/Lead";
 import { SentEmail } from "@/models/SentEmail";
@@ -114,6 +115,14 @@ async function forwardToOwner(input: {
           200,
         ),
       text,
+      html: renderReplyNotificationHtml({
+        companyName: input.companyName,
+        fromAddress: input.fromAddress,
+        subject: input.subject,
+        body: input.body,
+        receivedAt: new Date(),
+        leadUrl: input.leadUrl,
+      }),
     }),
     signal: AbortSignal.timeout(15_000),
     cache: "no-store",

@@ -169,6 +169,7 @@ export async function createInitialDraftForLead(leadId: string, baseUrl: string)
     sender: settings,
     pitchAngle,
     pitchAngles: niche.pitchAngles,
+    variant: version - 1,
   });
   const env = getAppEnv();
   const copyCore = await generateEmailDraftCopy(brief, env);

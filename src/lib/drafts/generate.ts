@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-import { capWords, observationSentence, strongestSignal } from "@/lib/drafts/observation";
+import { leadFinding, senderIntro, type Finding } from "@/lib/drafts/findings";
+import { capWords, strongestSignal } from "@/lib/drafts/observation";
 import type { AppEnv } from "@/lib/env";
 import type { NeedSignal } from "@/models/Lead";
 import type { WorkspaceSettingsDocument } from "@/models/WorkspaceSettings";
@@ -20,6 +21,7 @@ type DraftBrief = {
   city?: string;
   country?: string;
   observation: { text: string; source: "public listing" | "public website" };
+  finding: Finding;
   pitchAngle: string;
   pitchAngles: string[];
   needSignals: { key: string; evidence: string }[];
@@ -60,24 +62,23 @@ export class DraftGenerationError extends Error {
 const MAX_CORE_WORDS = 85;
 
 function templateCopy(brief: DraftBrief) {
+  const { finding } = brief;
   const greeting = brief.contactName?.trim()
     ? `Hello ${brief.contactName.trim()},`
-    : "Hello there,";
+    : `Hello ${brief.companyName} team,`;
+  // Long business names read badly twice; the greeting already names them.
+  const forThem =
+    brief.companyName.trim().split(/\s+/).length <= 4
+      ? `For ${brief.companyName}, I’d suggest`
+      : "I’d suggest";
   const body = [
     greeting,
-    "",
-    brief.observation.text,
-    `My work focuses on ${brief.sender.offerDescription}. For ${brief.companyName}, one idea could be ${brief.pitchAngle.toLowerCase()}.`,
-    "Happy to send a short outline of how this could work. Just reply and I’ll send it.",
-  ].join("\n");
-  const subjectText = brief.pitchAngle
-    .trim()
-    .split(/\s+/)
-    .slice(0, 7)
-    .join(" ")
-    .toLocaleLowerCase("en");
+    `${brief.observation.text} ${finding.impact}`.trim(),
+    `${senderIntro(brief.sender.name, brief.sender.role, true)} ${forThem} ${finding.idea}.`,
+    "Happy to send a short outline of how it would work. Just reply and I’ll send it.",
+  ].join("\n\n");
   return {
-    subject: subjectText.charAt(0).toLocaleUpperCase("en") + subjectText.slice(1),
+    subject: finding.subject,
     body,
     personalization_note: brief.observation.text,
   };
@@ -513,12 +514,17 @@ export function draftBriefFromLead(input: {
   sender: WorkspaceSettingsDocument;
   pitchAngle: string;
   pitchAngles: string[];
+  /** 0 for the first draft; higher values lead with the next-strongest finding. */
+  variant?: number;
 }) {
   const signal = strongestSignal(input.needSignals);
-  let observation: DraftBrief["observation"] | null = signal
+  let finding: Finding | null = signal
+    ? leadFinding(input, input.pitchAngle, input.variant ?? 0)
+    : null;
+  let observation: DraftBrief["observation"] | null = finding
     ? {
-        text: observationSentence(signal),
-        source: signal.key === "no_website" ? "public listing" : "public website",
+        text: finding.observation,
+        source: finding.key === "no_website" ? "public listing" : "public website",
       }
     : null;
 
@@ -534,13 +540,19 @@ export function draftBriefFromLead(input: {
           !part.includes(":"),
       );
     if (candidate) {
-      observation = {
-        text: `Your website says “${capWords(candidate.replace(/[.!?]+$/, ""), 12)}”.`,
-        source: "public website",
+      const fallback = leadFinding(
+        { companyName: input.companyName, city: input.city, needSignals: [] },
+        input.pitchAngle,
+      );
+      finding = {
+        ...fallback,
+        key: "snapshot",
+        observation: `Your website says “${capWords(candidate.replace(/[.!?]+$/, ""), 12)}”.`,
       };
+      observation = { text: finding.observation, source: "public website" };
     }
   }
-  if (!observation) {
+  if (!observation || !finding) {
     throw new DraftGenerationError(
       "Run website research first so the draft can refer to a real public observation.",
     );
@@ -553,6 +565,7 @@ export function draftBriefFromLead(input: {
     city: input.city,
     country: input.country,
     observation,
+    finding,
     pitchAngle: input.pitchAngle,
     pitchAngles: input.pitchAngles,
     needSignals: input.needSignals

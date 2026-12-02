@@ -15,6 +15,7 @@ export type DailyEmailSummary = {
   replies: number;
   bounces: number;
   failedLeads: number;
+  removedLeads?: number;
   skippedReason?: string;
 };
 
@@ -148,7 +149,8 @@ function buildSummaryHtml(day: string, summary: DailyEmailSummary, appBaseUrl?: 
                   ${detailRow("Approved and awaiting scheduled sending", summary.approvedWaiting)}
                   ${detailRow("Replies marked today", summary.replies)}
                   ${detailRow("Bounces today", summary.bounces)}
-                  ${detailRow("Leads needing preparation retry", summary.failedLeads, true)}
+                  ${detailRow("Leads needing preparation retry", summary.failedLeads)}
+                  ${detailRow("Unreachable leads removed", summary.removedLeads ?? 0, true)}
                 </table>
               </td></tr>
             </table>
@@ -194,6 +196,7 @@ export async function sendDailySummaryEmail(day: string, summary: DailyEmailSumm
     `Replies marked today: ${summary.replies}`,
     `Bounces today: ${summary.bounces}`,
     `Leads needing preparation retry: ${summary.failedLeads}`,
+    `Unreachable leads removed: ${summary.removedLeads ?? 0}`,
     ...(() => {
       const reasons = noDraftReasonEntries(summary.noDraftReasons);
       return reasons.length
