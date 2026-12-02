@@ -141,7 +141,13 @@ function ThemeToggle() {
   );
 }
 
-export function WorkspaceShell({ children }: { children: ReactNode }) {
+export function WorkspaceShell({
+  children,
+  setup,
+}: {
+  children: ReactNode;
+  setup: { done: number; total: number } | null;
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const activeLabel =
@@ -229,9 +235,18 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             <strong>{activeLabel}</strong>
           </div>
           <div className="topbar-actions">
-            <span className="setup-badge">
-              <span /> Setup in progress
-            </span>
+            {setup ? (
+              <Link
+                className={`setup-badge${setup.done === setup.total ? " setup-badge-complete" : ""}`}
+                href="/#setup"
+                title="See what’s set up"
+              >
+                <span />{" "}
+                {setup.done === setup.total
+                  ? "Setup complete"
+                  : `Setup ${setup.done} of ${setup.total}`}
+              </Link>
+            ) : null}
             <ThemeToggle />
             <button
               className="icon-button topbar-signout"

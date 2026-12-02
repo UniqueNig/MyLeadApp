@@ -5,35 +5,14 @@ import { connectToDatabase } from "@/lib/db";
 import { getDashboardAnalytics } from "@/lib/analytics/dashboard";
 import type { ReplyBreakdown } from "@/lib/analytics/dashboard";
 import { dailyWarmupLimit, localDayRange } from "@/lib/sending/time";
-import { LEAD_STATUS_LABELS } from "@/lib/leads/constants";
+import { LEAD_STATUS_LABELS, type LeadStatus } from "@/lib/leads/constants";
+import { getSetupStatus } from "@/lib/setup/status";
 import { DailyAutomationState } from "@/models/DailyAutomationState";
 import { EmailDraft } from "@/models/EmailDraft";
 import { Lead } from "@/models/Lead";
 import { SendingState } from "@/models/SendingState";
 import { SentEmail } from "@/models/SentEmail";
 import { WorkspaceSettings } from "@/models/WorkspaceSettings";
-
-const setupSteps = [
-  {
-    number: "01",
-    title: "Secure foundation is ready",
-    description: "Owner login, signed session, and database connection are in place.",
-    state: "complete",
-  },
-  {
-    number: "02",
-    title: "Lead management is ready",
-    description: "Add businesses by hand or bring in your existing CSV.",
-    state: "complete",
-  },
-  {
-    number: "03",
-    title: "Set your target profile",
-    description:
-      "Choose niches and cities once; the daily job rotates through them automatically.",
-    state: "upcoming",
-  },
-];
 
 function AnalyticsBreakdown({ rows }: { rows: ReplyBreakdown[] }) {
   if (!rows.length) {
@@ -69,10 +48,67 @@ export default async function OverviewPage() {
     WorkspaceSettings.findOne({ key: "owner" }).lean(),
   ]);
   const now = new Date();
-  const [analytics, automation] = await Promise.all([
-    getDashboardAnalytics(now),
-    DailyAutomationState.findOne({ key: "daily" }).lean(),
-  ]);
+  const phoneOnly = {
+    phone: { $exists: true, $nin: [null, ""] },
+    email: { $in: [null, ""] },
+    status: { $in: ["new", "qualified"] as LeadStatus[] },
+  };
+  const [analytics, automation, setup, whatsappDue, whatsappReady, researchWaiting] =
+    await Promise.all([
+      getDashboardAnalytics(now),
+      DailyAutomationState.findOne({ key: "daily" }).lean(),
+      getSetupStatus(now),
+      Lead.countDocuments({
+        ...phoneOnly,
+        "whatsappOutreach.stage": "messaged",
+        "whatsappOutreach.followUpDueAt": { $lte: now },
+      }),
+      Lead.countDocuments({ ...phoneOnly, whatsappOutreach: { $exists: false } }),
+      Lead.countDocuments({
+        email: { $in: [null, ""] },
+        website: { $exists: true, $nin: [null, ""] },
+        enrichedAt: { $exists: false },
+        status: { $in: ["new", "qualified"] as LeadStatus[] },
+      }),
+    ]);
+  const todo = [
+    {
+      key: "review",
+      count: pendingCount,
+      label: "drafts to review and approve",
+      href: "/queue",
+    },
+    {
+      key: "send",
+      count: approvedCount,
+      label: "approved emails waiting to send",
+      href: "/sent",
+    },
+    {
+      key: "replies",
+      count: repliesWaiting,
+      label: "conversations to reply to",
+      href: "/leads?status=replied",
+    },
+    {
+      key: "whatsapp-due",
+      count: whatsappDue,
+      label: "WhatsApp follow-ups due",
+      href: "/whatsapp",
+    },
+    {
+      key: "whatsapp-ready",
+      count: whatsappReady,
+      label: "phone-only businesses to message on WhatsApp",
+      href: "/whatsapp",
+    },
+    {
+      key: "research",
+      count: researchWaiting,
+      label: "websites to research for an email",
+      href: "/leads?contact=website_no_email",
+    },
+  ].filter((item) => item.count > 0);
   const timeZone = settings?.timeZone || "Africa/Lagos";
   const day = localDayRange(now, timeZone);
   const sentToday = await SentEmail.countDocuments({
@@ -104,7 +140,12 @@ export default async function OverviewPage() {
     {
       label: "Approved and waiting",
       value: String(approvedCount),
-      note: state?.paused ? "Sending is paused" : "Waiting for the next scheduled send",
+      note: state?.paused
+        ? "Sending is paused"
+        : approvedCount
+          ? "Send from the Sent page"
+          : "Nothing waiting to send",
+      ...(approvedCount && !state?.paused ? { href: "/sent" } : {}),
     },
   ];
   const funnelStatuses = [
@@ -371,48 +412,95 @@ export default async function OverviewPage() {
           <div className="panel-heading-row">
             <div>
               <div className="eyebrow">
-                <span className="setup-indicator" /> YOUR NEXT STEPS
+                <span
+                  className={`setup-indicator${setup.complete ? " setup-indicator-complete" : ""}`}
+                />{" "}
+                {setup.complete ? "TODAY" : "YOUR NEXT STEPS"}
               </div>
-              <h2>Your review desk is ready</h2>
+              <h2>
+                {setup.complete
+                  ? todo.length
+                    ? "Here’s what needs you today"
+                    : "You’re all caught up"
+                  : "Finish setting up your workspace"}
+              </h2>
               <p>
-                The hosted daily scheduler will prepare leads from your active target
-                profiles.
+                {setup.complete
+                  ? "Setup is complete. Work through these in any order; nothing sends without your approval."
+                  : "Each step checks your real settings and updates as you go."}
               </p>
             </div>
             <div
               className="progress-ring"
-              aria-label="Two of three workspace steps ready"
+              aria-label={`${setup.done} of ${setup.total} setup steps complete`}
+              style={{
+                background: `conic-gradient(var(--accent) ${Math.round(
+                  (setup.done / setup.total) * 100,
+                )}%, var(--accent-soft) 0)`,
+              }}
             >
               <span>
-                2<span className="progress-slash">/</span>3
+                {setup.done}
+                <span className="progress-slash">/</span>
+                {setup.total}
               </span>
             </div>
           </div>
 
-          <ol className="setup-step-list">
-            {setupSteps.map((step) => (
-              <li className={`setup-step setup-step-${step.state}`} key={step.number}>
-                <span className="step-number">
-                  {step.state === "complete" ? (
-                    <span aria-hidden="true">✓</span>
-                  ) : (
-                    step.number
-                  )}
-                </span>
-                <div className="step-copy">
-                  <h3>{step.title}</h3>
-                  <p>{step.description}</p>
-                </div>
-                {step.state === "complete" ? (
-                  <span className="step-tag">READY</span>
-                ) : (
-                  <span className="step-lock" aria-hidden="true">
-                    ⌑
+          {setup.complete ? (
+            todo.length ? (
+              <ul className="setup-step-list">
+                {todo.map((item) => (
+                  <li className="setup-step setup-step-upcoming" key={item.key}>
+                    <span className="step-number">{item.count}</span>
+                    <div className="step-copy">
+                      <h3>
+                        {item.count} {item.label}
+                      </h3>
+                    </div>
+                    <Link className="step-action" href={item.href}>
+                      Open →
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="analytics-empty-note">
+                No drafts, replies, or follow-ups are waiting. Run a new search on{" "}
+                <Link href="/search">Find leads</Link> to keep the pipeline moving.
+              </p>
+            )
+          ) : (
+            <ol className="setup-step-list">
+              {setup.steps.map((step, index) => (
+                <li
+                  className={`setup-step setup-step-${step.done ? "complete" : "upcoming"}`}
+                  key={step.key}
+                >
+                  <span className="step-number">
+                    {step.done ? (
+                      <span aria-hidden="true">✓</span>
+                    ) : (
+                      String(index + 1).padStart(2, "0")
+                    )}
                   </span>
-                )}
-              </li>
-            ))}
-          </ol>
+                  <div className="step-copy">
+                    <h3>{step.title}</h3>
+                    <p>{step.detail}</p>
+                  </div>
+                  {step.done ? (
+                    <span className="step-tag">READY</span>
+                  ) : step.href ? (
+                    <Link className="step-action" href={step.href}>
+                      {step.action ?? "Open"} →
+                    </Link>
+                  ) : (
+                    <span className="step-tag step-tag-todo">TO DO</span>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
         </div>
 
         <aside className="setup-panel-aside">
@@ -423,7 +511,7 @@ export default async function OverviewPage() {
             <span>YOUR DAILY RHYTHM</span>
           </div>
           <h3>
-            Ten minutes.
+            Fifteen minutes.
             <br />A little more momentum.
           </h3>
           <div className="daily-rhythm-list">
@@ -439,7 +527,12 @@ export default async function OverviewPage() {
             </div>
             <div>
               <span>03</span>
-              <p>Check on conversations</p>
+              <p>Message a few businesses on WhatsApp</p>
+              <b>~5 min</b>
+            </div>
+            <div>
+              <span>04</span>
+              <p>Reply to conversations</p>
               <b>~2 min</b>
             </div>
           </div>
@@ -478,9 +571,6 @@ export default async function OverviewPage() {
       <footer className="workspace-footer">
         <span>
           fieldnote <i>·</i> your private outreach desk
-        </span>
-        <span>
-          Build phase <b>09</b>
         </span>
       </footer>
     </div>

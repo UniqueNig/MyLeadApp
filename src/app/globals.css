@@ -814,6 +814,14 @@ html.dark .owner-avatar {
   background: #c38c4c;
   box-shadow: 0 0 0 3px rgba(195, 140, 76, 0.12);
 }
+.setup-badge:hover {
+  border-color: var(--accent);
+  color: var(--foreground);
+}
+.setup-badge-complete > span {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
 .icon-button {
   display: inline-flex;
   width: 44px;
@@ -5047,4 +5055,22 @@ html.dark .automation-result-waiting {
 }
 .pagination-links .pagination-gap {
   border-color: transparent;
+}
+
+.setup-indicator-complete {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.step-action {
+  margin-left: auto;
+  color: var(--accent-deep);
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.step-action:hover {
+  text-decoration: underline;
+}
+.step-tag-todo {
+  color: #c28a4e;
 }

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { WorkspaceShell } from "@/app/(workspace)/workspace-shell";
 import { RouteLoading } from "@/components/ui/route-loading";
 import { hasSession } from "@/lib/auth/session";
+import { getSetupStatus } from "@/lib/setup/status";
 
 export default function WorkspaceLayout({ children }: { children: ReactNode }) {
   return (
@@ -17,5 +18,13 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
 async function AuthenticatedWorkspace({ children }: { children: ReactNode }) {
   if (!(await hasSession())) redirect("/login");
 
-  return <WorkspaceShell>{children}</WorkspaceShell>;
+  let setup: { done: number; total: number } | null = null;
+  try {
+    const status = await getSetupStatus();
+    setup = { done: status.done, total: status.total };
+  } catch {
+    // The badge is optional; never block the workspace on it.
+  }
+
+  return <WorkspaceShell setup={setup}>{children}</WorkspaceShell>;
 }
