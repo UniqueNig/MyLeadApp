@@ -5,8 +5,11 @@ import {
   WhatsappQueue,
   type WhatsappQueueItem,
 } from "@/components/whatsapp/whatsapp-queue";
+import { Pagination } from "@/components/ui/pagination";
 import { connectToDatabase } from "@/lib/db";
+import type { LeadStatus } from "@/lib/leads/constants";
 import { whatsappDigits } from "@/lib/leads/contact-links";
+import { PAGE_SIZES, pageWindow, parsePage } from "@/lib/pagination";
 import { localDayRange } from "@/lib/sending/time";
 import {
   SUGGESTED_DAILY_MESSAGES,
@@ -22,25 +25,40 @@ export const metadata = { title: "WhatsApp outreach" };
 
 const OPEN_STAGES: WhatsappStage[] = ["messaged", "followed_up", "replied", "agreed"];
 
-export default async function WhatsappPage() {
+type PageProps = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
+// Conversations already in progress stay on every page; they are few and need
+// attention. Only the not-yet-contacted list is paged.
+const MAX_IN_PROGRESS = 200;
+
+export default async function WhatsappPage({ searchParams }: PageProps) {
   await connection();
+  const params = await searchParams;
   await connectToDatabase();
 
-  const [settings, niches, leads] = await Promise.all([
+  const phoneOnly = {
+    phone: { $exists: true, $nin: [null, ""] },
+    email: { $in: [null, ""] },
+    status: { $in: ["new", "qualified"] as LeadStatus[] },
+  };
+  const readyFilter = { ...phoneOnly, whatsappOutreach: { $exists: false } };
+  const readyTotal = await Lead.countDocuments(readyFilter);
+  const pager = pageWindow(readyTotal, parsePage(params.page), PAGE_SIZES.whatsapp);
+
+  const [settings, niches, inProgress, ready] = await Promise.all([
     WorkspaceSettings.findOne({ key: "owner" }).select("senderName senderRole timeZone"),
     Niche.find({ active: true }).select("name pitchAngles").lean(),
-    Lead.find({
-      phone: { $exists: true, $nin: [null, ""] },
-      email: { $in: [null, ""] },
-      status: { $in: ["new", "qualified"] },
-      $or: [
-        { whatsappOutreach: { $exists: false } },
-        { "whatsappOutreach.stage": { $in: OPEN_STAGES } },
-      ],
-    })
-      .sort({ score: -1, createdAt: -1 })
-      .limit(200),
+    Lead.find({ ...phoneOnly, "whatsappOutreach.stage": { $in: OPEN_STAGES } })
+      .sort({ "whatsappOutreach.messagedAt": 1, _id: 1 })
+      .limit(MAX_IN_PROGRESS),
+    Lead.find(readyFilter)
+      .sort({ score: -1, createdAt: -1, _id: -1 })
+      .skip(pager.skip)
+      .limit(pager.pageSize),
   ]);
+  const leads = [...inProgress, ...ready];
 
   const sender = {
     senderName: settings?.senderName ?? "",
@@ -118,6 +136,9 @@ export default async function WhatsappPage() {
         dailySuggestion={SUGGESTED_DAILY_MESSAGES}
         unreachableNumbers={unreachableNumbers}
       />
+      {pager.totalPages > 1 ? (
+        <Pagination basePath="/whatsapp" pager={pager} noun="businesses to message" />
+      ) : null}
     </div>
   );
 }

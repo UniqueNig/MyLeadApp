@@ -5,10 +5,9 @@ import { connectToDatabase } from "@/lib/db";
 import { isDuplicateKeyError } from "@/lib/leads/errors";
 import { escapeRegex, normalizeLeadInput } from "@/lib/leads/normalize";
 import { serializeLead } from "@/lib/leads/serialize";
+import { PAGE_SIZES, pageWindow, parsePage } from "@/lib/pagination";
 import { leadInputSchema, leadListQuerySchema } from "@/lib/leads/validation";
 import { Lead, type LeadDocument } from "@/models/Lead";
-
-const MAX_LIST_SIZE = 100;
 
 type LeadListFilter = {
   status?: LeadDocument["status"];
@@ -52,15 +51,19 @@ export async function GET(request: NextRequest) {
 
   try {
     await connectToDatabase();
-    const [documents, total] = await Promise.all([
-      Lead.find(filter).sort({ createdAt: -1 }).limit(MAX_LIST_SIZE),
-      Lead.countDocuments(filter),
-    ]);
+    const total = await Lead.countDocuments(filter);
+    const pager = pageWindow(total, parsePage(params.get("page")), PAGE_SIZES.api);
+    const documents = await Lead.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(pager.skip)
+      .limit(pager.pageSize);
 
     return NextResponse.json({
       leads: documents.map(serializeLead),
       total,
-      limit: MAX_LIST_SIZE,
+      page: pager.page,
+      totalPages: pager.totalPages,
+      limit: pager.pageSize,
     });
   } catch {
     return NextResponse.json(

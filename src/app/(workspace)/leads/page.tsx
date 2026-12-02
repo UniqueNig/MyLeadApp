@@ -3,6 +3,7 @@ import { connection } from "next/server";
 
 import { BulkResearch } from "@/components/leads/bulk-research";
 import { LeadToolbar } from "@/components/leads/lead-toolbar";
+import { Pagination } from "@/components/ui/pagination";
 import { connectToDatabase } from "@/lib/db";
 import {
   LEAD_STATUSES,
@@ -10,6 +11,7 @@ import {
   type LeadStatus,
 } from "@/lib/leads/constants";
 import { escapeRegex } from "@/lib/leads/normalize";
+import { PAGE_SIZES, pageWindow, parsePage } from "@/lib/pagination";
 import {
   READINESS_LABELS,
   readinessStage,
@@ -104,15 +106,17 @@ export default async function LeadsPage({ searchParams }: PageProps) {
 
   let leads = [] as ReturnType<typeof serializeLead>[];
   let total = 0;
+  let pager = pageWindow(0, 1, PAGE_SIZES.leads);
   let loadError = false;
   try {
     await connectToDatabase();
-    const [documents, count] = await Promise.all([
-      Lead.find(filter).sort({ createdAt: -1 }).limit(100),
-      Lead.countDocuments(filter),
-    ]);
+    total = await Lead.countDocuments(filter);
+    pager = pageWindow(total, parsePage(params.page), PAGE_SIZES.leads);
+    const documents = await Lead.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(pager.skip)
+      .limit(pager.pageSize);
     leads = documents.map(serializeLead);
-    total = count;
   } catch {
     loadError = true;
   }
@@ -169,7 +173,7 @@ export default async function LeadsPage({ searchParams }: PageProps) {
             <p>
               <strong>{total}</strong> {total === 1 ? "business" : "businesses"}
               {filtered ? " match these filters" : " saved"}
-              {total > leads.length ? ` · showing the first ${leads.length}` : ""}
+              {pager.totalPages > 1 ? ` · page ${pager.page} of ${pager.totalPages}` : ""}
             </p>
             <span>Domains are kept unique</span>
           </div>
@@ -211,6 +215,12 @@ export default async function LeadsPage({ searchParams }: PageProps) {
                   </time>
                 </Link>
               ))}
+              <Pagination
+                basePath="/leads"
+                pager={pager}
+                params={{ q: query, status, contact }}
+                noun="leads"
+              />
             </div>
           ) : (
             <section className="leads-empty-state">

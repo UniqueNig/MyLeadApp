@@ -2,15 +2,28 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 
 import { SuppressionWorkspace } from "@/components/compliance/suppression-workspace";
+import { Pagination } from "@/components/ui/pagination";
 import { connectToDatabase } from "@/lib/db";
+import { PAGE_SIZES, pageWindow, parsePage } from "@/lib/pagination";
 import { Suppression } from "@/models/Suppression";
 
 export const metadata: Metadata = { title: "Suppression list" };
 
-export default async function SuppressionPage() {
+type PageProps = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
+export default async function SuppressionPage({ searchParams }: PageProps) {
   await connection();
+  const params = await searchParams;
   await connectToDatabase();
-  const suppressions = await Suppression.find().sort({ addedAt: -1 }).limit(500).lean();
+  const total = await Suppression.estimatedDocumentCount();
+  const pager = pageWindow(total, parsePage(params.page), PAGE_SIZES.suppression);
+  const suppressions = await Suppression.find()
+    .sort({ addedAt: -1, _id: -1 })
+    .skip(pager.skip)
+    .limit(pager.pageSize)
+    .lean();
 
   return (
     <div className="page-stack compliance-page">
@@ -24,6 +37,8 @@ export default async function SuppressionPage() {
         </div>
       </div>
       <SuppressionWorkspace
+        // Remount on page change so the list shows the new page's records.
+        key={pager.page}
         initialItems={suppressions.map((item) => ({
           _id: item._id.toString(),
           type: item.type,
@@ -32,6 +47,7 @@ export default async function SuppressionPage() {
           addedAt: item.addedAt.toISOString(),
         }))}
       />
+      <Pagination basePath="/suppression" pager={pager} noun="records" />
     </div>
   );
 }

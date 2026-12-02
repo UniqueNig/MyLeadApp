@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { requireApiSession } from "@/lib/auth/api";
 import { connectToDatabase } from "@/lib/db";
+import { PAGE_SIZES, pageWindow, parsePage } from "@/lib/pagination";
 import {
   addSuppression,
   applySuppressionToMatchingLeads,
@@ -46,8 +47,23 @@ export async function GET(request: NextRequest) {
 
   try {
     await connectToDatabase();
-    const suppressions = await Suppression.find().sort({ addedAt: -1 }).limit(500).lean();
-    return NextResponse.json({ suppressions });
+    const total = await Suppression.estimatedDocumentCount();
+    const pager = pageWindow(
+      total,
+      parsePage(request.nextUrl.searchParams.get("page")),
+      PAGE_SIZES.api,
+    );
+    const suppressions = await Suppression.find()
+      .sort({ addedAt: -1, _id: -1 })
+      .skip(pager.skip)
+      .limit(pager.pageSize)
+      .lean();
+    return NextResponse.json({
+      suppressions,
+      page: pager.page,
+      totalPages: pager.totalPages,
+      total,
+    });
   } catch {
     return NextResponse.json(
       { error: "The suppression list is temporarily unavailable." },

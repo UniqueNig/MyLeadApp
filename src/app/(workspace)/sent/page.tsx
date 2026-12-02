@@ -2,7 +2,9 @@ import Link from "next/link";
 import { connection } from "next/server";
 
 import { SendNowButton } from "@/components/settings/send-now-button";
+import { Pagination } from "@/components/ui/pagination";
 import { connectToDatabase } from "@/lib/db";
+import { PAGE_SIZES, pageWindow, parsePage } from "@/lib/pagination";
 import { EmailDraft } from "@/models/EmailDraft";
 import { SendingState } from "@/models/SendingState";
 import { SentEmail } from "@/models/SentEmail";
@@ -29,13 +31,21 @@ function formatDate(value: Date | undefined, timeZone: string) {
   }).format(value);
 }
 
-export default async function SentPage() {
+type PageProps = {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
+export default async function SentPage({ searchParams }: PageProps) {
   await connection();
+  const params = await searchParams;
   await connectToDatabase();
+  const totalRecords = await SentEmail.estimatedDocumentCount();
+  const pager = pageWindow(totalRecords, parsePage(params.page), PAGE_SIZES.sent);
   const [records, approvedCount, state, settings] = await Promise.all([
     SentEmail.find()
-      .sort({ createdAt: -1 })
-      .limit(100)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(pager.skip)
+      .limit(pager.pageSize)
       .populate("leadId", "companyName city")
       .lean(),
     EmailDraft.countDocuments({ status: { $in: ["approved", "scheduled"] } }),
@@ -90,7 +100,7 @@ export default async function SentPage() {
       <section className="sent-record-list" aria-label="Email activity">
         <div className="sent-record-heading">
           <h2>Recent email activity</h2>
-          <span>Latest 100</span>
+          <span>Newest first</span>
         </div>
         {records.length ? (
           <div className="sent-records">
@@ -150,6 +160,7 @@ export default async function SentPage() {
                 </article>
               );
             })}
+            <Pagination basePath="/sent" pager={pager} noun="emails" />
           </div>
         ) : (
           <div className="sent-empty-state">
