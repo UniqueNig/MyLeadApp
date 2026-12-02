@@ -12,6 +12,7 @@ export const NO_DRAFT_REASONS = [
   "noResearchEvidence",
   "notEligible",
   "setupNeeded",
+  "draftTooLong",
   "alreadyInQueue",
 ] as const;
 
@@ -30,6 +31,7 @@ export const NO_DRAFT_REASON_LABELS: Record<NoDraftReason, string> = {
   noResearchEvidence: "No public observation to personalise with",
   notEligible: "Lead is past initial outreach",
   setupNeeded: "Settings or niche pitch angles incomplete",
+  draftTooLong: "Draft broke the word-count rules (shorten your offer or signature)",
   alreadyInQueue: "Draft already waiting in the queue",
 };
 

@@ -4,6 +4,7 @@ import { connectToDatabase } from "@/lib/db";
 import type { NoDraftReason, NoDraftReasonCounts } from "@/lib/automation/outcomes";
 import { createInitialDraftForLead, DraftRuleError } from "@/lib/drafts/create";
 import type { DraftRuleCode } from "@/lib/drafts/create";
+import { DraftGenerationError } from "@/lib/drafts/generate";
 import { queueDueFollowUps } from "@/lib/followups/daily";
 import { sendDailySummaryEmail } from "@/lib/automation/summary-email";
 import {
@@ -218,7 +219,11 @@ async function processLead(
       : { enriched, verified, outcome: { kind: "drafted" } };
   } catch (error) {
     const reason =
-      error instanceof DraftRuleError ? DRAFT_RULE_REASONS[error.code] : undefined;
+      error instanceof DraftRuleError
+        ? DRAFT_RULE_REASONS[error.code]
+        : error instanceof DraftGenerationError
+          ? "draftTooLong"
+          : undefined;
     if (reason) return skip(reason);
     throw error;
   }

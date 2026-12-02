@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireApiSession } from "@/lib/auth/api";
 import { connectToDatabase } from "@/lib/db";
 import { createInitialDraftForLead, DraftRuleError } from "@/lib/drafts/create";
+import { DraftGenerationError } from "@/lib/drafts/generate";
 import { serializeEmailDraft } from "@/lib/drafts/serialize";
 import { getAppEnv } from "@/lib/env";
 
@@ -37,6 +38,13 @@ export async function POST(request: NextRequest, context: RouteContext) {
     if (error instanceof DraftRuleError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
+    if (error instanceof DraftGenerationError) {
+      return NextResponse.json({ error: error.message }, { status: 422 });
+    }
+    console.error("Draft creation failed", {
+      leadId: id,
+      message: error instanceof Error ? error.message.slice(0, 300) : "unknown",
+    });
     return NextResponse.json(
       { error: "The draft could not be created. Try again shortly." },
       { status: 503 },

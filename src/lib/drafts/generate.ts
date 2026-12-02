@@ -47,6 +47,25 @@ function countWords(text: string) {
   return text.trim().split(/\s+/).filter(Boolean).length;
 }
 
+/** A draft that breaks a content rule; the message is safe to show the owner. */
+export class DraftGenerationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DraftGenerationError";
+  }
+}
+
+const MAX_OBSERVATION_WORDS = 18;
+
+function shortenObservation(text: string) {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length <= MAX_OBSERVATION_WORDS) return text.trim();
+  return `${words
+    .slice(0, MAX_OBSERVATION_WORDS)
+    .join(" ")
+    .replace(/[.,;:!?]+$/, "")}…`;
+}
+
 function templateCopy(brief: DraftBrief) {
   const greeting = brief.contactName?.trim()
     ? `Hello ${brief.contactName.trim()},`
@@ -240,19 +259,28 @@ function validateDraftOutput(raw: unknown, brief: DraftBrief) {
     /^[A-Z\d\s'’.,:!?-]+$/.test(subject) ||
     /\p{Extended_Pictographic}/u.test(subject)
   ) {
-    throw new Error(
-      "The generated subject did not meet the short, plain-language rules.",
+    throw new DraftGenerationError(
+      "The generated subject did not meet the short, plain-language rules. Shorten this niche's pitch angle.",
+    );
+  }
+  if (coreBodyWords > 75) {
+    const offerWords = countWords(brief.sender.offerDescription);
+    throw new DraftGenerationError(
+      `The email body came out at ${coreBodyWords} words (limit 75). Your offer description in Settings is ${offerWords} words and the pitch angle is ${countWords(brief.pitchAngle)}; shorten the offer description to roughly ${Math.max(5, offerWords - (coreBodyWords - 75))} words or fewer.`,
+    );
+  }
+  if (coreBodyWords < 40) {
+    throw new DraftGenerationError(
+      `The email body came out at ${coreBodyWords} words (minimum 40). Add a little more detail to your offer description in Settings.`,
     );
   }
   if (
-    coreBodyWords < 40 ||
-    coreBodyWords > 75 ||
     /<[^>]+>|\*\*|^#{1,6}\s/m.test(body) ||
     !normalizedBody.includes(observationAnchor) ||
     !/15-minute call|reply/i.test(body)
   ) {
-    throw new Error(
-      "The generated email missed a length, evidence, or plain-text rule. Regenerate it or use the built-in template mode.",
+    throw new DraftGenerationError(
+      "The generated email missed an evidence or plain-text rule. Regenerate it or use the built-in template mode.",
     );
   }
 
@@ -270,9 +298,15 @@ export function finalizeEmailDraftCopy(
 ) {
   const body = composeFullBody(copy.coreBody, brief.sender, unsubscribeUrl);
   const wordCount = countWords(body);
-  if (wordCount < 60 || wordCount > 110 || !/reply.+no thanks/i.test(body)) {
-    throw new Error(
-      "The completed email missed the required word count or opt-out wording. Shorten the sender profile and try again.",
+  if (wordCount > 110) {
+    const footerWords = wordCount - countWords(copy.coreBody);
+    throw new DraftGenerationError(
+      `The finished email is ${wordCount} words (limit 110). Your signature, opt-out line, and postal address add ${footerWords} words; shorten your sender role, postal address, or offer description in Settings by about ${wordCount - 110} words.`,
+    );
+  }
+  if (wordCount < 60 || !/reply.+no thanks/i.test(body)) {
+    throw new DraftGenerationError(
+      `The finished email is ${wordCount} words (minimum 60). Add a little more detail to your offer description in Settings.`,
     );
   }
   return {
@@ -494,7 +528,7 @@ export function draftBriefFromLead(input: {
   const signal = input.needSignals.find((item) => item.value && item.evidence?.trim());
   let observation: DraftBrief["observation"] | null = signal?.evidence
     ? {
-        text: signal.evidence.trim(),
+        text: shortenObservation(signal.evidence),
         source: signal.key === "no_website" ? "public listing" : "public website",
       }
     : null;
@@ -504,10 +538,12 @@ export function draftBriefFromLead(input: {
       .split(/\n|(?<=[.!?])\s+/)
       .map((part) => part.trim())
       .find((part) => part.length >= 20 && part.length <= 200);
-    if (candidate) observation = { text: candidate, source: "public website" };
+    if (candidate) {
+      observation = { text: shortenObservation(candidate), source: "public website" };
+    }
   }
   if (!observation) {
-    throw new Error(
+    throw new DraftGenerationError(
       "Run website research first so the draft can refer to a real public observation.",
     );
   }
