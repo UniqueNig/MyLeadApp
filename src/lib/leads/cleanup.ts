@@ -7,9 +7,10 @@
 // - it is older than the grace period;
 // - it has no email;
 // - its website, if any, was already researched without finding an email;
-// - it has no WhatsApp-able phone, or the owner marked it "Not on WhatsApp".
+// - it has no mobile number (landlines are rarely on WhatsApp), or the owner
+//   marked it "Not on WhatsApp".
 
-import { whatsappDigits } from "@/lib/leads/contact-links";
+import { pickWhatsappNumber } from "@/lib/whatsapp/mobile";
 import type { LeadStatus } from "@/lib/leads/constants";
 import { DismissedPlace } from "@/models/DismissedPlace";
 import { Lead } from "@/models/Lead";
@@ -35,7 +36,7 @@ export async function removeUnreachableLeads(now = new Date()) {
   const unreachable = candidates.filter(
     (lead) =>
       lead.whatsappOutreach?.stage === "not_on_whatsapp" ||
-      !whatsappDigits(lead.phone, lead.country),
+      pickWhatsappNumber(lead.phone, lead.country).kind !== "mobile",
   );
   if (!unreachable.length) return 0;
 

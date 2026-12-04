@@ -341,11 +341,13 @@ export function WhatsappQueue({
   messagedToday,
   dailySuggestion,
   unreachableNumbers,
+  landlineNumbers,
 }: {
   items: WhatsappQueueItem[];
   messagedToday: number;
   dailySuggestion: number;
   unreachableNumbers: number;
+  landlineNumbers: number;
 }) {
   const replied = items.filter(
     (item) => item.stage === "replied" || item.stage === "agreed",
@@ -408,6 +410,13 @@ export function WhatsappQueue({
         mode="waiting"
       />
 
+      {landlineNumbers ? (
+        <p className="whatsapp-meta">
+          {landlineNumbers} business{landlineNumbers === 1 ? "" : "es"} on this page only
+          list{landlineNumbers === 1 ? "s" : ""} a landline, which is rarely on WhatsApp,
+          so {landlineNumbers === 1 ? "it is" : "they are"} hidden here.
+        </p>
+      ) : null}
       {unreachableNumbers ? (
         <p className="whatsapp-meta">
           {unreachableNumbers} phone-only lead{unreachableNumbers === 1 ? "" : "s"} could

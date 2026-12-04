@@ -9,6 +9,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { connectToDatabase } from "@/lib/db";
 import type { LeadStatus } from "@/lib/leads/constants";
 import { whatsappDigits } from "@/lib/leads/contact-links";
+import { pickWhatsappNumber } from "@/lib/whatsapp/mobile";
 import { PAGE_SIZES, pageWindow, parsePage } from "@/lib/pagination";
 import { localDayRange } from "@/lib/sending/time";
 import {
@@ -79,11 +80,23 @@ export default async function WhatsappPage({ searchParams }: PageProps) {
 
   const now = new Date();
   let unreachableNumbers = 0;
+  let landlineNumbers = 0;
   const items: WhatsappQueueItem[] = [];
   for (const lead of leads) {
-    const digits = whatsappDigits(lead.phone, lead.country);
+    const inProgress = Boolean(
+      lead.whatsappOutreach && lead.whatsappOutreach.stage !== "opened",
+    );
+    // Conversations already under way stay, whatever the number type.
+    const picked = pickWhatsappNumber(lead.phone, lead.country);
+    const digits =
+      picked.kind === "mobile"
+        ? picked.digits
+        : inProgress
+          ? whatsappDigits(lead.phone, lead.country)
+          : undefined;
     if (!digits) {
-      unreachableNumbers += 1;
+      if (picked.kind === "landline") landlineNumbers += 1;
+      else unreachableNumbers += 1;
       continue;
     }
     const pitch = lead.niche
@@ -144,6 +157,7 @@ export default async function WhatsappPage({ searchParams }: PageProps) {
         messagedToday={messagedToday}
         dailySuggestion={SUGGESTED_DAILY_MESSAGES}
         unreachableNumbers={unreachableNumbers}
+        landlineNumbers={landlineNumbers}
       />
       {pager.totalPages > 1 ? (
         <Pagination basePath="/whatsapp" pager={pager} noun="businesses to message" />

@@ -15,6 +15,17 @@ export class ResendSendError extends Error {
   }
 }
 
+/**
+ * Show the owner as the sender ("Emmanuel Faniyi <hello@domain>") instead of
+ * the app name configured on the server. A personal sender gets more replies.
+ */
+export function personalSender(configuredFrom: string, senderName?: string) {
+  const address =
+    configuredFrom.match(/<([^<>]+)>/)?.[1]?.trim() ?? configuredFrom.trim();
+  const name = senderName?.replace(/[<>"\r\n]/g, "").trim();
+  return name ? `${name} <${address}>` : configuredFrom;
+}
+
 export async function sendWithResend(input: {
   env: AppEnv;
   from: string;

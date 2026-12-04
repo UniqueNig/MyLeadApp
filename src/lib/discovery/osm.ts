@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import {
   DEFAULT_OSM_NOMINATIM_URL,
   DEFAULT_OSM_PHOTON_URL,
-  DEFAULT_OSM_OVERPASS_URL,
 } from "@/lib/discovery/constants";
 import { getAppEnv } from "@/lib/env";
 import type { DiscoveredBusiness } from "@/lib/discovery/types";
@@ -99,26 +98,25 @@ async function inspectMapServiceResponse(response: Response) {
   const unknownToken = normalizedBody.match(
     /unknown\s+(type|operator)\s+["']?([a-z_]+)/i,
   );
-  const category =
-    /parse error|syntax error|unknown type|unknown operator/.test(normalizedBody)
-      ? "query_rejected"
-      : /timed out|timeout|runtime error/.test(normalizedBody)
-        ? "query_timed_out"
-        : /too many requests|rate limit/.test(normalizedBody) || response.status === 429
-          ? "rate_limited"
-          : response.status === 400
-            ? "request_rejected"
-            : response.status === 502 || response.status === 504
-              ? "upstream_gateway_timeout"
-              : "upstream_http_error";
+  const category = /parse error|syntax error|unknown type|unknown operator/.test(
+    normalizedBody,
+  )
+    ? "query_rejected"
+    : /timed out|timeout|runtime error/.test(normalizedBody)
+      ? "query_timed_out"
+      : /too many requests|rate limit/.test(normalizedBody) || response.status === 429
+        ? "rate_limited"
+        : response.status === 400
+          ? "request_rejected"
+          : response.status === 502 || response.status === 504
+            ? "upstream_gateway_timeout"
+            : "upstream_http_error";
 
   const parserLine = body
     .replace(/<[^>]*>/g, " ")
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .find((line) =>
-      /parse error|syntax error|unknown type|unknown operator/i.test(line),
-    );
+    .find((line) => /parse error|syntax error|unknown type|unknown operator/i.test(line));
   const parserDetail = parserLine
     ?.match(
       /(?:parse error|syntax error|unknown type|unknown operator)\s*:?\s*([^\r\n]{1,100})/i,
@@ -194,9 +192,7 @@ async function geocodeCity(city: string, country: string): Promise<Coordinates> 
     (globalThis.__fieldnoteNominatimCooldownUntil ?? 0) > Date.now();
 
   if (!nominatimOnCooldown) {
-    const nominatimUrl = new URL(
-      env.OSM_NOMINATIM_URL ?? DEFAULT_OSM_NOMINATIM_URL,
-    );
+    const nominatimUrl = new URL(env.OSM_NOMINATIM_URL ?? DEFAULT_OSM_NOMINATIM_URL);
     nominatimUrl.searchParams.set("q", `${city}, ${country}`);
     nominatimUrl.searchParams.set("format", "jsonv2");
     nominatimUrl.searchParams.set("limit", "1");
@@ -240,8 +236,7 @@ async function geocodeCity(city: string, country: string): Promise<Coordinates> 
       }
     } catch {
       // Fall through to Photon when the primary public geocoder is unreachable.
-      globalThis.__fieldnoteNominatimCooldownUntil =
-        Date.now() + NOMINATIM_COOLDOWN_MS;
+      globalThis.__fieldnoteNominatimCooldownUntil = Date.now() + NOMINATIM_COOLDOWN_MS;
     }
   }
 
@@ -273,9 +268,7 @@ async function geocodeCity(city: string, country: string): Promise<Coordinates> 
         const features = result.features ?? [];
         const validFeatures = features.filter((feature) => {
           const point = feature.geometry?.coordinates;
-          return Boolean(
-            point && Number.isFinite(point[0]) && Number.isFinite(point[1]),
-          );
+          return Boolean(point && Number.isFinite(point[0]) && Number.isFinite(point[1]));
         });
         const countryMatch = validFeatures.find(
           (feature) =>
@@ -364,11 +357,11 @@ function normalizeWebsite(value?: string) {
 function normalizeListingEmail(value?: string) {
   if (!value) return undefined;
   for (const part of value.split(/[;,]/)) {
-    const candidate = part.trim().replace(/^mailto:/i, "").toLowerCase();
-    if (
-      candidate.length <= 254 &&
-      /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(candidate)
-    ) {
+    const candidate = part
+      .trim()
+      .replace(/^mailto:/i, "")
+      .toLowerCase();
+    if (candidate.length <= 254 && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(candidate)) {
       return candidate;
     }
   }
@@ -426,15 +419,44 @@ function contactRank(business: DiscoveredBusiness) {
   return (business.email ? 4 : 0) + (business.website ? 2 : 0) + (business.phone ? 1 : 0);
 }
 
-export async function searchOpenStreetMap(
-  niche: NicheDocument,
-  city: string,
-  country: string,
-  maxResults: number,
-) {
-  const coordinates = await geocodeCity(city, country);
-  const { OSM_OVERPASS_URL } = getAppEnv();
-  const endpoint = OSM_OVERPASS_URL ?? DEFAULT_OSM_OVERPASS_URL;
+const OVERPASS_BASE = "https://ovp.dresel.systems";
+// Worldwide public instances used when the regional server can't answer.
+const WORLDWIDE_OVERPASS = [
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+  "https://overpass-api.de/api/interpreter",
+];
+
+/** Which regional extract covers a point. Rough boxes; fallbacks cover gaps. */
+function overpassRegion({ latitude: lat, longitude: lon }: Coordinates) {
+  if (lat < -10 && lon > 110) return "api-oc"; // Australia, New Zealand, Pacific
+  if (lon < -30) {
+    if (lat >= 7 && lat < 18.5 && lon > -92.5 && lon < -77.2) return "api-ca";
+    if (
+      lat >= 12.5 &&
+      lat < 27 &&
+      lon > -85 &&
+      lon < -59 &&
+      !(lat > 24.4 && lon < -79.9)
+    ) {
+      return "api-ca"; // Caribbean, but not Florida
+    }
+    return lat < 13 ? "api-sa" : "api-na";
+  }
+  // The Arabian peninsula and Middle East belong with Asia.
+  if (lat > 12 && lon > 34 && lat < 42 && lon < 63) return "api-as";
+  if (lat < 37.5 && lon > -18 && lon < 52) return "api-af";
+  if (lat >= 35 && lon <= 40) return "api"; // Europe
+  return "api-as";
+}
+
+function overpassEndpointsFor(coordinates: Coordinates, configured?: string) {
+  const regional = `${OVERPASS_BASE}/${overpassRegion(coordinates)}/interpreter`;
+  return [
+    ...new Set([regional, ...WORLDWIDE_OVERPASS, ...(configured ? [configured] : [])]),
+  ];
+}
+
+async function queryOverpass(endpoint: string, data: string): Promise<OverpassResult> {
   const response = await fetchMapService("Overpass", endpoint, {
     method: "POST",
     headers: {
@@ -442,9 +464,7 @@ export async function searchOpenStreetMap(
       "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
       "User-Agent": appUserAgent(),
     },
-    body: new URLSearchParams({
-      data: buildOverpassQuery(niche, coordinates, maxResults),
-    }),
+    body: new URLSearchParams({ data }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     cache: "no-store",
   });
@@ -475,6 +495,38 @@ export async function searchOpenStreetMap(
   if (result.remark) {
     throw new Error(
       "The map search reached a public-service limit. Wait before trying again.",
+    );
+  }
+  return result;
+}
+
+export async function searchOpenStreetMap(
+  niche: NicheDocument,
+  city: string,
+  country: string,
+  maxResults: number,
+) {
+  const coordinates = await geocodeCity(city, country);
+  const { OSM_OVERPASS_URL } = getAppEnv();
+  const query = buildOverpassQuery(niche, coordinates, maxResults);
+
+  // Regional server first, then worldwide fallbacks. A regional extract that
+  // doesn't cover the area answers with no elements, so an empty answer also
+  // moves on to the next server.
+  let result: OverpassResult | null = null;
+  let lastError: Error | null = null;
+  for (const endpoint of overpassEndpointsFor(coordinates, OSM_OVERPASS_URL)) {
+    try {
+      const answer = await queryOverpass(endpoint, query);
+      result = answer;
+      if (answer.elements?.length) break;
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+    }
+  }
+  if (!result) {
+    throw (
+      lastError ?? new Error("OpenStreetMap search is unavailable. Try again shortly.")
     );
   }
 

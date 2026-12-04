@@ -5,7 +5,7 @@ import { getAppEnv } from "@/lib/env";
 import { isOutreachAllowed } from "@/lib/compliance/permission";
 import { renderOutreachEmailHtml } from "@/lib/email/templates";
 import { findLeadSuppression } from "@/lib/compliance/suppression";
-import { sendWithResend, ResendSendError } from "@/lib/sending/resend";
+import { personalSender, sendWithResend, ResendSendError } from "@/lib/sending/resend";
 import {
   checkSendingHealth,
   getOrCreateSendingState,
@@ -493,7 +493,7 @@ export async function runSendingAutomation(baseUrl: string): Promise<SendingResu
     try {
       const { resendId } = await sendWithResend({
         env,
-        from: env.RESEND_FROM_EMAIL!,
+        from: personalSender(env.RESEND_FROM_EMAIL!, settings.senderName),
         to: immediatelyEligible.lead.email!,
         replyTo: replyTo!,
         subject: immediatelyEligible.draft.subject,
