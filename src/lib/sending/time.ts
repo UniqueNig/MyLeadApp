@@ -115,3 +115,19 @@ export function addBusinessDays(date: Date, businessDays: number, timeZone: stri
     timeZone,
   );
 }
+
+/**
+ * The first moment (to the next 5 minutes) when the send window opens in a
+ * time zone, looking up to 8 days ahead. Undefined if it never opens.
+ */
+export function nextWindowStart(
+  from: Date,
+  input: { timeZone: string; start: string; end: string },
+) {
+  const stepMs = 5 * 60 * 1000;
+  const first = Math.ceil(from.getTime() / stepMs) * stepMs;
+  for (let at = first; at < from.getTime() + 8 * 24 * 60 * 60 * 1000; at += stepMs) {
+    if (isWithinSendWindow(new Date(at), input)) return new Date(at);
+  }
+  return undefined;
+}

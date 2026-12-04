@@ -5,7 +5,7 @@ import { useState } from "react";
 
 type SendingResult =
   | { status: "sent"; sentEmailId: string }
-  | { status: "idle"; reason: string }
+  | { status: "idle"; reason: string; nextWindowAt?: string; nextTimeZone?: string }
   | { status: "already_running" }
   | { status: "paused"; reason?: string }
   | { status: "configuration_missing"; missing: string[] }
@@ -24,6 +24,26 @@ const IDLE_REASONS: Record<string, string> = {
   retry_claimed_elsewhere: "Another send attempt is handling it. Refresh in a moment.",
 };
 
+function nextWindowText(at: string, timeZone?: string) {
+  const when = new Date(at);
+  const yours = new Intl.DateTimeFormat("en-GB", {
+    weekday: "long",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "Africa/Lagos",
+  }).format(when);
+  const theirs = timeZone
+    ? new Intl.DateTimeFormat("en-GB", {
+        weekday: "long",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZone,
+      }).format(when)
+    : "";
+  const place = timeZone?.split("/").pop()?.replace(/_/g, " ");
+  return `Your approved emails are waiting for business hours where each recipient is. The next one can go ${yours} your time${theirs && place ? ` (${theirs} in ${place})` : ""}. It will send automatically; no need to click again.`;
+}
+
 function describe(result: SendingResult): {
   tone: "ok" | "info" | "error";
   text: string;
@@ -32,6 +52,12 @@ function describe(result: SendingResult): {
     case "sent":
       return { tone: "ok", text: "Sent one approved email. It now appears below." };
     case "idle":
+      if (result.reason === "outside_send_window" && result.nextWindowAt) {
+        return {
+          tone: "info",
+          text: nextWindowText(result.nextWindowAt, result.nextTimeZone),
+        };
+      }
       return {
         tone: "info",
         text: IDLE_REASONS[result.reason] ?? `Nothing sent (${result.reason}).`,

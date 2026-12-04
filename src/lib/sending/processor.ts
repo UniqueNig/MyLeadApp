@@ -11,7 +11,12 @@ import {
   getOrCreateSendingState,
   pauseSending,
 } from "@/lib/sending/state";
-import { dailyWarmupLimit, isWithinSendWindow, localDayRange } from "@/lib/sending/time";
+import {
+  dailyWarmupLimit,
+  isWithinSendWindow,
+  localDayRange,
+  nextWindowStart,
+} from "@/lib/sending/time";
 import { recipientTimeZone } from "@/lib/sending/recipient-time";
 import { EmailDraft } from "@/models/EmailDraft";
 import { Lead } from "@/models/Lead";
@@ -35,7 +40,7 @@ function sendIdempotencyKey(sequenceStep: number, draftId: string) {
 
 type SendingResult =
   | { status: "sent"; sentEmailId: string }
-  | { status: "idle"; reason: string }
+  | { status: "idle"; reason: string; nextWindowAt?: string; nextTimeZone?: string }
   | { status: "already_running" }
   | { status: "paused"; reason?: string }
   | { status: "configuration_missing"; missing: string[] }
@@ -399,6 +404,7 @@ export async function runSendingAutomation(baseUrl: string): Promise<SendingResu
         recipients.map((lead) => [lead._id.toString(), lead]),
       );
       let draft: (typeof approved)[number] | undefined;
+      const waitingZones = new Set<string>();
       for (const candidate of approved) {
         const recipient = recipientById.get(candidate.leadId.toString());
         const timeZone = await recipientTimeZone(recipient ?? {}, settings.timeZone);
@@ -412,8 +418,27 @@ export async function runSendingAutomation(baseUrl: string): Promise<SendingResu
           draft = candidate;
           break;
         }
+        waitingZones.add(timeZone);
       }
-      if (!draft) return { status: "idle", reason: "outside_send_window" };
+      if (!draft) {
+        // Tell the owner when the earliest waiting email can go out.
+        let next: { at: Date; timeZone: string } | undefined;
+        for (const timeZone of waitingZones) {
+          const at = nextWindowStart(now, {
+            timeZone,
+            start: settings.sendWindowStart,
+            end: settings.sendWindowEnd,
+          });
+          if (at && (!next || at < next.at)) next = { at, timeZone };
+        }
+        return {
+          status: "idle",
+          reason: "outside_send_window",
+          ...(next
+            ? { nextWindowAt: next.at.toISOString(), nextTimeZone: next.timeZone }
+            : {}),
+        };
+      }
       draftId = draft._id.toString();
       leadId = draft.leadId.toString();
       if (await SentEmail.exists({ draftId: draft._id })) {
