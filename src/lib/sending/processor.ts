@@ -12,6 +12,7 @@ import {
   pauseSending,
 } from "@/lib/sending/state";
 import { dailyWarmupLimit, isWithinSendWindow, localDayRange } from "@/lib/sending/time";
+import { recipientTimeZone } from "@/lib/sending/recipient-time";
 import { EmailDraft } from "@/models/EmailDraft";
 import { Lead } from "@/models/Lead";
 import { SendingState } from "@/models/SendingState";
@@ -336,14 +337,8 @@ export async function runSendingAutomation(baseUrl: string): Promise<SendingResu
       return { status: "paused", reason: health.reason };
     }
 
-    if (
-      !isWithinSendWindow(now, {
-        timeZone: settings.timeZone,
-        start: settings.sendWindowStart,
-        end: settings.sendWindowEnd,
-      })
-    )
-      return { status: "idle", reason: "outside_send_window" };
+    // The send window applies in each recipient's local time (checked per
+    // draft below), so there's no global window check here.
     if (claimed.nextSendAt && claimed.nextSendAt > now) {
       return { status: "idle", reason: "spacing_delay" };
     }
@@ -384,12 +379,41 @@ export async function runSendingAutomation(baseUrl: string): Promise<SendingResu
       leadId = queued.leadId.toString();
       expectedEmail = queued.to;
     } else {
-      const draft = await EmailDraft.findOne({
+      const approved = await EmailDraft.find({
         status: { $in: ["approved", "scheduled"] },
         approvedAt: { $exists: true },
         $or: [{ scheduledFor: { $exists: false } }, { scheduledFor: { $lte: now } }],
-      }).sort({ approvedAt: 1, createdAt: 1 });
-      if (!draft) return { status: "idle", reason: "no_approved_drafts" };
+      })
+        .sort({ approvedAt: 1, createdAt: 1 })
+        .limit(50);
+      if (!approved.length) return { status: "idle", reason: "no_approved_drafts" };
+
+      // Oldest approved draft whose recipient is inside the send window in
+      // their own local time, so emails arrive in the recipient's morning.
+      const recipients = await Lead.find({
+        _id: { $in: approved.map((item) => item.leadId) },
+      })
+        .select({ country: 1, city: 1 })
+        .lean();
+      const recipientById = new Map(
+        recipients.map((lead) => [lead._id.toString(), lead]),
+      );
+      let draft: (typeof approved)[number] | undefined;
+      for (const candidate of approved) {
+        const recipient = recipientById.get(candidate.leadId.toString());
+        const timeZone = await recipientTimeZone(recipient ?? {}, settings.timeZone);
+        if (
+          isWithinSendWindow(now, {
+            timeZone,
+            start: settings.sendWindowStart,
+            end: settings.sendWindowEnd,
+          })
+        ) {
+          draft = candidate;
+          break;
+        }
+      }
+      if (!draft) return { status: "idle", reason: "outside_send_window" };
       draftId = draft._id.toString();
       leadId = draft.leadId.toString();
       if (await SentEmail.exists({ draftId: draft._id })) {

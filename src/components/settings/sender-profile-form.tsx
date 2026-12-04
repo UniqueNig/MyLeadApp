@@ -321,7 +321,11 @@ export function SenderProfileForm({
               onChange={(event) => update("sendWindowEnd", event.target.value)}
               required
             />
-            <small>Weekdays only. Emails are spaced 3 to 12 minutes apart.</small>
+            <small>
+              Weekdays, in each recipient’s local time (from their country and city), so a
+              London email goes out in London’s morning. Emails are spaced 3 to 12 minutes
+              apart.
+            </small>
           </label>
           <label className="form-field field-wide follow-up-setting">
             <span>Follow-up sequence</span>

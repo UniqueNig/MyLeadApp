@@ -31,6 +31,11 @@ export async function pauseSending(
   );
 }
 
+/** Below this many recent sends, the percentage rule is too noisy to use. */
+const MIN_BOUNCE_SAMPLE = 25;
+/** Bounces that pause sending while the sample is still small. */
+const MAX_EARLY_BOUNCES = 3;
+
 export async function checkSendingHealth() {
   const state = await SendingState.findOne({ key: "owner" })
     .select("complaintReviewedAt bounceRateReviewedAt")
@@ -57,7 +62,11 @@ export async function checkSendingHealth() {
     .lean();
   const bounced = recent.filter((item) => item.status === "bounced").length;
   const bounceRate = recent.length ? bounced / recent.length : 0;
-  if (bounceRate > 0.04) {
+  // With only a few sends, one bounce is already "over 4%". Until there's a
+  // meaningful sample, pause only on repeated bounces.
+  const tooManyBounces =
+    recent.length < MIN_BOUNCE_SAMPLE ? bounced >= MAX_EARLY_BOUNCES : bounceRate > 0.04;
+  if (tooManyBounces) {
     return {
       safe: false as const,
       reason: "bounce_rate" as const,

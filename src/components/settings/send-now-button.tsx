@@ -14,7 +14,7 @@ type SendingResult =
 
 const IDLE_REASONS: Record<string, string> = {
   outside_send_window:
-    "It’s outside your sending hours (set in Settings). Try again during the window on a weekday.",
+    "None of your approved emails are inside sending hours for their recipients right now. Each email waits for a weekday morning in the recipient’s own time zone.",
   spacing_delay:
     "Emails are spaced out to protect your sender reputation. Try again in a few minutes.",
   daily_cap: "Today’s sending limit has been reached. The rest will go tomorrow.",
