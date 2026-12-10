@@ -1834,22 +1834,30 @@ html.dark .automation-result-waiting {
 .sending-control .sender-profile-actions {
   margin-top: 3px;
 }
-.sent-page {
+.sent-page,
+.approval-page,
+.whatsapp-page {
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
-.sent-page > .page-heading h1 {
+.sent-page > .page-heading h1,
+.approval-page > .page-heading h1,
+.whatsapp-page > .page-heading h1 {
   margin: 0;
   font-size: clamp(26px, 3vw, 34px);
   font-weight: 620;
   letter-spacing: -0.06em;
   line-height: 1.16;
 }
-.sent-page > .page-heading .eyebrow {
+.sent-page > .page-heading .eyebrow,
+.approval-page > .page-heading .eyebrow,
+.whatsapp-page > .page-heading .eyebrow {
   margin-bottom: 10px;
 }
-.sent-page > .page-heading p:last-child {
+.sent-page > .page-heading p:last-child,
+.approval-page > .page-heading p:last-child,
+.whatsapp-page > .page-heading p:last-child {
   margin: 9px 0 0;
   color: var(--muted);
   font-size: 12px;
@@ -3270,7 +3278,10 @@ html.dark .automation-result-waiting {
 }
 
 .approval-page-heading {
+  display: flex;
   align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
 }
 .approval-page-heading > .button-secondary {
   min-width: 120px;
@@ -3659,6 +3670,7 @@ html.dark .automation-result-waiting {
 @media (max-width: 700px) {
   .approval-page-heading {
     align-items: stretch;
+    flex-direction: column;
   }
   .approval-page-heading > .button-secondary {
     align-self: flex-start;
@@ -4909,6 +4921,7 @@ html.dark .automation-result-waiting {
 }
 .whatsapp-summary strong {
   font-size: 22px;
+  white-space: nowrap;
 }
 .whatsapp-summary p {
   margin: 0;

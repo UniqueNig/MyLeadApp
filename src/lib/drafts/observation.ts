@@ -2,7 +2,7 @@
 // Shared by email drafts and WhatsApp openers. Client-safe (no server imports).
 
 function countWords(text: string) {
-  return text.trim().split(/s+/).filter(Boolean).length;
+  return text.trim().split(/\s+/).filter(Boolean).length;
 }
 
 /** Shorten a quoted or inserted fragment, never the surrounding sentence. */

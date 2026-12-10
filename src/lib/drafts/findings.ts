@@ -13,6 +13,8 @@ export type Finding = {
   impact: string;
   /** The fix, as a noun phrase: "I'd suggest …" / "a short idea for …". */
   idea: string;
+  /** Something small the owner can make and show first: "I can make …". */
+  offer: string;
   /** A specific, calm subject line under 8 words. */
   subject: string;
 };
@@ -57,8 +59,9 @@ export function describeFinding(signal: Signal, companyName: string): Finding {
       return {
         key: signal.key,
         observation: `I couldn’t find any ${label} on ${site}.`,
-        impact: "That means customers have to call or visit just to do it.",
+        impact: "Customers may have to call or visit instead, and some may give up.",
         idea: `${label} on your website`,
+        offer: `a sample page showing ${label}`,
         subject: capitalise(capWords(label, 6)),
       };
     }
@@ -72,15 +75,16 @@ export function describeFinding(signal: Signal, companyName: string): Finding {
         impact:
           "Many people now look a business up online before they visit, so they may choose one they can find.",
         idea: "a simple website where people can see your services and reach you",
+        offer: "a sample homepage",
         subject: "Helping people find you online",
       };
     case "no_online_workflow_found":
       return {
         key: signal.key,
         observation: `I couldn’t see a way to book, order, or ask for a quote on ${site}.`,
-        impact:
-          "So every request has to come through phone calls, which keeps staff busy.",
+        impact: "That can mean more calls for your staff, and some people may give up.",
         idea: "an online booking and request form that sends each one straight to you",
+        offer: "a sample booking and request page",
         subject: "Taking bookings online",
       };
     case "no_mobile_viewport":
@@ -90,6 +94,7 @@ export function describeFinding(signal: Signal, companyName: string): Finding {
         impact:
           "Most visitors browse on their phones, so reading it or contacting you can be hard.",
         idea: "a version of your site that works properly on phones",
+        offer: "a sample homepage that fits phones",
         subject: "Your website on phones",
       };
     case "manual_process_language": {
@@ -102,6 +107,7 @@ export function describeFinding(signal: Signal, companyName: string): Finding {
             : `${Site} asks customers to call or message to get things done.`,
         impact: "That means each request depends on someone being free to answer.",
         idea: "a simple online form that collects these requests for you",
+        offer: "a sample request form",
         subject: "Fewer calls, more bookings",
       };
     }
@@ -114,6 +120,7 @@ export function describeFinding(signal: Signal, companyName: string): Finding {
           : `Parts of ${site} look like they haven’t been updated in a while.`,
         impact: "Visitors can take that as a sign the details may be out of date.",
         idea: "a refreshed site with current details and easy contact options",
+        offer: "a sample of a fresh homepage",
         subject: "A quick website refresh",
       };
     }
@@ -123,6 +130,7 @@ export function describeFinding(signal: Signal, companyName: string): Finding {
         observation: `${Site} isn’t on a secure (https) connection.`,
         impact: "Browsers show a “Not secure” warning there, which can put visitors off.",
         idea: "moving the site to a secure connection",
+        offer: "a short guide on how to fix it",
         subject: "Your website’s security warning",
       };
     case "slow_website":
@@ -131,6 +139,7 @@ export function describeFinding(signal: Signal, companyName: string): Finding {
         observation: `${Site} took several seconds to load when I visited.`,
         impact: "Many visitors leave before a slow page finishes opening.",
         idea: "making the site load faster",
+        offer: "a faster sample homepage",
         subject: "Speeding up your website",
       };
     default:
@@ -139,6 +148,7 @@ export function describeFinding(signal: Signal, companyName: string): Finding {
         observation: capWords(evidence.replace(/:\s*/g, " - "), 18),
         impact: "",
         idea: "a simpler way for customers to reach you online",
+        offer: "a sample homepage",
         subject: "An idea for your website",
       };
   }
@@ -169,6 +179,7 @@ export function leadFinding(
     observation: `I came across ${lead.companyName}${lead.city ? ` in ${lead.city}` : ""}.`,
     impact: "",
     idea,
+    offer: "a sample homepage",
     subject: capitalise(capWords(idea, 6)),
   };
 }

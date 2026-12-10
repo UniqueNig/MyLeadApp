@@ -6,6 +6,7 @@ import { getDashboardAnalytics } from "@/lib/analytics/dashboard";
 import type { ReplyBreakdown } from "@/lib/analytics/dashboard";
 import { dailyWarmupLimit, localDayRange } from "@/lib/sending/time";
 import { LEAD_STATUS_LABELS, type LeadStatus } from "@/lib/leads/constants";
+import { countReviewableDrafts, whatsappFilter } from "@/lib/leads/channel";
 import { getSetupStatus } from "@/lib/setup/status";
 import { DailyAutomationState } from "@/models/DailyAutomationState";
 import { EmailDraft } from "@/models/EmailDraft";
@@ -40,7 +41,6 @@ function AnalyticsBreakdown({ rows }: { rows: ReplyBreakdown[] }) {
 export default async function OverviewPage() {
   await connection();
   await connectToDatabase();
-  const pendingCount = await EmailDraft.countDocuments({ status: "pending" });
   const [approvedCount, repliesWaiting, state, settings] = await Promise.all([
     EmailDraft.countDocuments({ status: { $in: ["approved", "scheduled"] } }),
     Lead.countDocuments({ status: { $in: ["replied", "interested", "meeting_booked"] } }),
@@ -48,11 +48,10 @@ export default async function OverviewPage() {
     WorkspaceSettings.findOne({ key: "owner" }).lean(),
   ]);
   const now = new Date();
-  const phoneOnly = {
-    phone: { $exists: true, $nin: [null, ""] },
-    email: { $in: [null, ""] },
-    status: { $in: ["new", "qualified"] as LeadStatus[] },
-  };
+  const [onWhatsapp, pendingCount] = await Promise.all([
+    whatsappFilter(settings?.outreachBasis),
+    countReviewableDrafts(settings?.outreachBasis),
+  ]);
   const [
     analytics,
     automation,
@@ -67,12 +66,12 @@ export default async function OverviewPage() {
     DailyAutomationState.findOne({ key: "refill" }).lean(),
     getSetupStatus(now),
     Lead.countDocuments({
-      ...phoneOnly,
+      ...onWhatsapp,
       "whatsappOutreach.stage": "messaged",
       "whatsappOutreach.followUpDueAt": { $lte: now },
     }),
     Lead.countDocuments({
-      ...phoneOnly,
+      ...onWhatsapp,
       $or: [
         { whatsappOutreach: { $exists: false } },
         { "whatsappOutreach.stage": "opened" as const },
@@ -113,7 +112,7 @@ export default async function OverviewPage() {
     {
       key: "whatsapp-ready",
       count: whatsappReady,
-      label: "phone-only businesses to message on WhatsApp",
+      label: "businesses to message on WhatsApp",
       href: "/whatsapp",
     },
     {

@@ -1,8 +1,10 @@
-// WhatsApp-first outreach for leads that publish a phone number but no email.
+// WhatsApp outreach for leads that list a phone number and can’t be emailed yet
+// (no published email, or one that needs permission first).
 // Fieldnote only prepares the text and a wa.me link; the owner sends every
 // message from their own WhatsApp. Client-safe (no server imports).
 
 import { leadFinding, senderIntro } from "@/lib/drafts/findings";
+import { builtSentence, pickProject, type ProofProject } from "@/lib/drafts/proof";
 
 export const WHATSAPP_STAGES = [
   "opened",
@@ -59,13 +61,30 @@ type MessageLead = {
   needSignals: { key: string; value: boolean; evidence?: string }[];
 };
 
-type MessageSender = { senderName: string; senderRole: string };
+type MessageSender = {
+  senderName: string;
+  senderRole: string;
+  portfolioUrl?: string;
+  sampleProjects?: ProofProject[];
+};
 
 const PARAGRAPH_BREAK = "\n\n";
 
+/** One line of proof: the closest past project with its link, or the portfolio. */
+function proofLine(lead: MessageLead, sender: MessageSender) {
+  const project = pickProject(sender.sampleProjects, lead);
+  const portfolio = sender.portfolioUrl?.trim();
+  if (project?.url)
+    return `${builtSentence(project)} You can see it here: ${project.url}`;
+  if (!portfolio) return project ? builtSentence(project) : "";
+  return project
+    ? `${builtSentence(project)} You can see my work here: ${portfolio}`
+    : `You can see websites I have built here: ${portfolio}`;
+}
+
 /**
- * The first, permission-asking message: what we noticed, why it matters to
- * them, and the specific fix, in short paragraphs.
+ * The first message: what we noticed, why it matters to them, something small
+ * they can look at before paying anything, and proof of past work.
  */
 export function whatsappOpener(
   lead: MessageLead,
@@ -76,9 +95,12 @@ export function whatsappOpener(
   return [
     `Hello ${lead.companyName} team,`,
     `${senderIntro(sender.senderName, sender.senderRole)} ${finding.observation} ${finding.impact}`.trim(),
-    `Would it help if I sent you a short idea for ${finding.idea}? Happy to share it here or by email.`,
-    "If not, no problem at all. Just let me know and I won’t message again.",
-  ].join(PARAGRAPH_BREAK);
+    `I can make ${finding.offer} for you to look at first. It’s free, and you don’t have to take it further. Should I make it? Just reply “yes”.`,
+    proofLine(lead, sender),
+    "If you’re not interested, tell me and I won’t message again.",
+  ]
+    .filter(Boolean)
+    .join(PARAGRAPH_BREAK);
 }
 
 /** The single follow-up, sent only if there was no reply. */
@@ -90,8 +112,8 @@ export function whatsappFollowUp(
   const finding = leadFinding(lead, pitchAngle);
   return [
     `Hello again ${lead.companyName} team,`,
-    `It’s ${sender.senderName.trim().split(/\s+/)[0]}. Just checking whether you’d like that short idea for ${finding.idea}.`,
-    "If it’s not a priority right now, that’s completely fine and I won’t message again.",
+    `It’s ${sender.senderName.trim().split(/\s+/)[0]}. I can still make ${finding.offer} for you to look at, free. Should I go ahead?`,
+    "If it’s not for you, no problem. I won’t message again.",
   ].join(PARAGRAPH_BREAK);
 }
 

@@ -8,6 +8,7 @@ import {
   OUTREACH_BASIS_LABELS,
   type OutreachBasis,
 } from "@/lib/compliance/permission";
+import { formatProjects, parseProjects } from "@/lib/drafts/proof";
 
 export type SenderProfileValues = {
   senderName: string;
@@ -40,7 +41,7 @@ function toFormValues(values: SenderProfileValues): FormValues {
   return {
     ...values,
     techStack: values.techStack.join(", "),
-    sampleProjects: values.sampleProjects.map((project) => project.name).join("\n"),
+    sampleProjects: formatProjects(values.sampleProjects),
   };
 }
 
@@ -69,11 +70,7 @@ export function SenderProfileForm({
       .split(/[\n,]/)
       .map((item) => item.trim())
       .filter(Boolean);
-    const sampleProjects = values.sampleProjects
-      .split("\n")
-      .map((name) => name.trim())
-      .filter(Boolean)
-      .map((name) => ({ name }));
+    const sampleProjects = parseProjects(values.sampleProjects);
 
     try {
       const response = await fetch("/api/settings", {
@@ -173,13 +170,14 @@ export function SenderProfileForm({
             <textarea
               value={values.sampleProjects}
               onChange={(event) => update("sampleProjects", event.target.value)}
-              rows={3}
-              maxLength={800}
-              placeholder="One project per line"
+              rows={5}
+              maxLength={4000}
+              placeholder="Glow Store | an online store for a beauty brand | https://example.com"
             />
             <small>
-              Only the project names are currently used. Leave blank if you prefer not to
-              mention past work.
+              One project per line, up to 8: name | what it is | link. First messages show
+              the project closest to each business, so say who it was for. Leave blank if
+              you prefer not to mention past work.
             </small>
           </label>
         </div>

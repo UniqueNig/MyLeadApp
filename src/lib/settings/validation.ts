@@ -25,7 +25,10 @@ export const workspaceSettingsInputSchema = z
       .max(2048)
       .refine((value) => /^https?:\/\//i.test(value), "Use an http:// or https:// URL."),
     techStack: z.array(z.string().trim().min(1).max(40)).max(12).default([]),
-    sampleProjects: z.array(sampleProjectSchema).max(3).default([]),
+    sampleProjects: z
+      .array(sampleProjectSchema)
+      .max(8, "Keep it to 8 sample projects.")
+      .default([]),
     offerDescription: z
       .string()
       .trim()

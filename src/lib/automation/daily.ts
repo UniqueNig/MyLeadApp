@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { connectToDatabase } from "@/lib/db";
 import type { NoDraftReason, NoDraftReasonCounts } from "@/lib/automation/outcomes";
+import { isOutreachAllowed, type OutreachBasis } from "@/lib/compliance/permission";
 import { createInitialDraftForLead, DraftRuleError } from "@/lib/drafts/create";
 import type { DraftRuleCode } from "@/lib/drafts/create";
 import { DraftGenerationError } from "@/lib/drafts/generate";
@@ -12,6 +13,11 @@ import {
   findBacklogForTarget,
 } from "@/lib/discovery/run-search";
 import { enrichLeadDocument } from "@/lib/enrichment/run";
+import {
+  countReviewableDrafts,
+  emailableFilter,
+  whatsappFilter,
+} from "@/lib/leads/channel";
 import { removeUnreachableLeads } from "@/lib/leads/cleanup";
 import { verifyLeadDocument } from "@/lib/email/verify-lead";
 import { DailyAutomationState } from "@/models/DailyAutomationState";
@@ -21,6 +27,7 @@ import { Niche } from "@/models/Niche";
 import type { NicheDocument } from "@/models/Niche";
 import { SearchProfile } from "@/models/SearchProfile";
 import { SentEmail } from "@/models/SentEmail";
+import { WorkspaceSettings } from "@/models/WorkspaceSettings";
 import { localDayRange } from "@/lib/sending/time";
 import type { SummaryEmailStatus } from "@/models/DailyAutomationState";
 
@@ -30,6 +37,7 @@ const TARGETS_PER_RUN = 4;
 const MAX_SEARCH_RESULTS = 20;
 const LEADS_PER_TARGET = 10;
 const MAX_LEADS_TO_PROCESS = 30;
+const MAX_CATCH_UP = 10;
 const LEASE_DURATION_MS = 30 * 60 * 1000;
 
 type DailySummary = {
@@ -41,6 +49,7 @@ type DailySummary = {
   draftsCreated: number;
   followUpsCreated: number;
   approvedWaiting: number;
+  whatsappReady: number;
   replies: number;
   bounces: number;
   summaryEmailStatus: SummaryEmailStatus;
@@ -180,6 +189,7 @@ async function pickNextTarget() {
 async function processLead(
   leadId: string,
   baseUrl: string,
+  basis: OutreachBasis | undefined,
 ): Promise<{ enriched: number; verified: number; outcome: LeadOutcome } | null> {
   const lead = await Lead.findById(leadId);
   if (!lead) return null;
@@ -215,6 +225,9 @@ async function processLead(
     if (check.suppressed) return skip("suppressed");
     if (check.emailStatus !== "valid") return skip("emailCheckFailed");
   }
+  // A draft that can't be approved only fills the queue. These leads show up on
+  // WhatsApp instead, and are drafted once permission is recorded.
+  if (!isOutreachAllowed(lead, basis)) return skip("needsPermission");
 
   try {
     const result = await createInitialDraftForLead(lead._id.toString(), baseUrl);
@@ -246,9 +259,11 @@ async function executeDailyRun(
       // Cleanup is housekeeping; never block preparation on it.
     }
   }
-  const pendingBefore = await EmailDraft.countDocuments({
-    status: "pending",
-  });
+  const settings = await WorkspaceSettings.findOne({ key: "owner" })
+    .select("outreachBasis scoreThreshold")
+    .lean();
+  const basis = settings?.outreachBasis;
+  const pendingBefore = await countReviewableDrafts(basis);
   const summary: DailySummary = {
     searched: 0,
     imported: 0,
@@ -257,6 +272,7 @@ async function executeDailyRun(
     draftsCreated: 0,
     followUpsCreated: 0,
     approvedWaiting: 0,
+    whatsappReady: 0,
     replies: 0,
     bounces: 0,
     summaryEmailStatus: "not_configured",
@@ -270,14 +286,29 @@ async function executeDailyRun(
     baseUrl,
     Math.max(0, QUEUE_TARGET - pendingBefore),
   );
-  summary.pendingAfter = await EmailDraft.countDocuments({ status: "pending" });
+  summary.pendingAfter = await countReviewableDrafts(basis);
   if (summary.pendingAfter >= QUEUE_TARGET) {
-    summary.skippedReason = "The review queue is already full.";
-    return finalizeSummary(summary);
+    summary.skippedReason =
+      "Your review queue is full, so no new search ran. Approve or reject some drafts to continue.";
+    return finalizeSummary(summary, basis);
   }
 
   // Several niche/city targets per run, rotating through every active profile.
   const candidateIds: string[] = [];
+  // Leads researched earlier that can be emailed now, for example because
+  // permission was just recorded or the outreach rule changed.
+  const catchUp = await Lead.find({
+    ...emailableFilter(basis),
+    emailStatus: "valid",
+    status: { $in: ["new", "qualified"] },
+    enrichedAt: { $exists: true },
+    score: { $gte: settings?.scoreThreshold ?? 40 },
+  })
+    .sort({ score: -1, createdAt: 1 })
+    .limit(MAX_CATCH_UP)
+    .select("_id")
+    .lean();
+  candidateIds.push(...catchUp.map((lead) => lead._id.toString()));
   const profileNames = new Set<string>();
   const visited = new Set<string>();
   const searchProblems: string[] = [];
@@ -325,9 +356,10 @@ async function executeDailyRun(
   if (!visited.size) {
     summary.skippedReason =
       "No active saved search profile with an active niche was found.";
-    return finalizeSummary(summary);
+    // Leads found earlier can still be drafted without a new search.
+    if (!candidateIds.length) return finalizeSummary(summary, basis);
   }
-  summary.profileName = [...profileNames].join(", ").slice(0, 80);
+  summary.profileName = [...profileNames].join(", ").slice(0, 80) || undefined;
   if (searchProblems.length) {
     summary.skippedReason =
       `The public map service didn’t answer for ${searchProblems.join("; ")}. Those will be retried on a later run.`.slice(
@@ -337,12 +369,10 @@ async function executeDailyRun(
   }
 
   for (const leadId of candidateIds.slice(0, MAX_LEADS_TO_PROCESS)) {
-    const currentPending = await EmailDraft.countDocuments({
-      status: "pending",
-    });
+    const currentPending = await countReviewableDrafts(basis);
     if (currentPending >= QUEUE_TARGET) break;
     try {
-      const result = await processLead(leadId, baseUrl);
+      const result = await processLead(leadId, baseUrl, basis);
       if (!result) continue;
       summary.enriched += result.enriched;
       summary.verified += result.verified;
@@ -357,20 +387,28 @@ async function executeDailyRun(
     }
   }
 
-  return finalizeSummary(summary);
+  return finalizeSummary(summary, basis);
 }
 
-async function finalizeSummary(summary: DailySummary) {
+async function finalizeSummary(summary: DailySummary, basis: OutreachBasis | undefined) {
   const now = new Date();
   const day = localDayRange(now, OWNER_TIME_ZONE);
-  const [pending, approved, replies, bounces] = await Promise.all([
-    EmailDraft.countDocuments({ status: "pending" }),
+  const [pending, approved, whatsappReady, replies, bounces] = await Promise.all([
+    countReviewableDrafts(basis),
     EmailDraft.countDocuments({ status: { $in: ["approved", "scheduled"] } }),
+    Lead.countDocuments({
+      ...(await whatsappFilter(basis)),
+      $or: [
+        { whatsappOutreach: { $exists: false } },
+        { "whatsappOutreach.stage": "opened" as const },
+      ],
+    }),
     SentEmail.countDocuments({ repliedAt: { $gte: day.start, $lt: day.end } }),
     SentEmail.countDocuments({ bouncedAt: { $gte: day.start, $lt: day.end } }),
   ]);
   summary.pendingAfter = pending;
   summary.approvedWaiting = approved;
+  summary.whatsappReady = whatsappReady;
   summary.replies = replies;
   summary.bounces = bounces;
   return summary;

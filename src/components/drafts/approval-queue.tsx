@@ -16,6 +16,7 @@ type QueueLead = {
   niche: string;
   score: number;
   hasPermission: boolean;
+  hasPhone: boolean;
   needSignals: { key: string; value: boolean; evidence: string }[];
 };
 
@@ -58,6 +59,7 @@ export function ApprovalQueue({
   initialItems,
   initialApprovedWaiting,
   initialTotalPending,
+  initialNeedPermission,
   initialSentToday,
   dailyLimit,
   lastAutomation,
@@ -65,6 +67,7 @@ export function ApprovalQueue({
   initialItems: ApprovalQueueItem[];
   initialApprovedWaiting: number;
   initialTotalPending: number;
+  initialNeedPermission: number;
   initialSentToday: number;
   dailyLimit: number;
   lastAutomation: AutomationStatus;
@@ -78,6 +81,7 @@ export function ApprovalQueue({
   const [busy, setBusy] = useState("");
   const [approvedWaiting, setApprovedWaiting] = useState(initialApprovedWaiting);
   const [totalPending, setTotalPending] = useState(initialTotalPending);
+  const [needPermission, setNeedPermission] = useState(initialNeedPermission);
 
   const visibleItems = useMemo(
     () => items.filter(({ draft }) => !skipped.includes(draft._id)),
@@ -122,6 +126,10 @@ export function ApprovalQueue({
   }
 
   function removePending(ids: string[]) {
+    const blocked = items.filter(
+      ({ draft, lead }) => ids.includes(draft._id) && !lead.hasPermission,
+    ).length;
+    setNeedPermission((current) => Math.max(0, current - blocked));
     setItems((current) => current.filter(({ draft }) => !ids.includes(draft._id)));
     setSelected((current) => current.filter((id) => !ids.includes(id)));
     setSkipped((current) => current.filter((id) => !ids.includes(id)));
@@ -281,7 +289,12 @@ export function ApprovalQueue({
       <div className="queue-metrics" aria-label="Queue status">
         <div>
           <span>WAITING FOR REVIEW</span>
-          <strong>{totalPending}</strong>
+          <strong>{Math.max(0, totalPending - needPermission)}</strong>
+          {needPermission ? (
+            <small>
+              {needPermission} more need permission before you can approve them
+            </small>
+          ) : null}
         </div>
         <div>
           <span>APPROVED AND WAITING</span>
@@ -467,6 +480,13 @@ export function ApprovalQueue({
                         it can’t be approved yet.{" "}
                         <Link href={`/leads/${lead._id}`}>Record it on the lead</Link> or
                         change the rule in <Link href="/settings">Settings</Link>.
+                        {lead.hasPhone ? (
+                          <>
+                            {" "}
+                            They list a phone number, so you can{" "}
+                            <Link href="/whatsapp">ask them on WhatsApp first</Link>.
+                          </>
+                        ) : null}
                       </p>
                     )}
                     <label className="form-field">

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -98,6 +99,13 @@ export function LeadPermission({ lead }: { lead: LeadDTO }) {
             A published address or a passed email check is not permission to send
             marketing. Drafts can be prepared, but approval and sending stay blocked until
             you record how this business agreed to hear from you.
+            {lead.phone ? (
+              <>
+                {" "}
+                They list a phone number, so you can{" "}
+                <Link href="/whatsapp">ask them on WhatsApp first →</Link>
+              </>
+            ) : null}
           </p>
           {stale ? (
             <p className="form-error" role="status">

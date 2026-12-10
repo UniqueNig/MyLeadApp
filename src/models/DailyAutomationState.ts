@@ -28,6 +28,7 @@ export interface DailyAutomationStateDocument extends mongoose.Document {
     draftsCreated: number;
     followUpsCreated: number;
     approvedWaiting: number;
+    whatsappReady?: number;
     replies: number;
     bounces: number;
     summaryEmailStatus: SummaryEmailStatus;
@@ -67,6 +68,7 @@ const DailyAutomationStateSchema = new mongoose.Schema<DailyAutomationStateDocum
       draftsCreated: { type: Number, min: 0, default: 0 },
       followUpsCreated: { type: Number, min: 0, default: 0 },
       approvedWaiting: { type: Number, min: 0, default: 0 },
+      whatsappReady: { type: Number, min: 0, default: 0 },
       replies: { type: Number, min: 0, default: 0 },
       bounces: { type: Number, min: 0, default: 0 },
       summaryEmailStatus: {

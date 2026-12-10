@@ -17,6 +17,7 @@ export type WhatsappQueueItem = {
   city: string;
   niche: string;
   phone: string;
+  hasEmail: boolean;
   digits: string;
   stage: WhatsappStage | null;
   openedAt: string | null;
@@ -149,7 +150,7 @@ function QueueCard({ item, mode }: { item: WhatsappQueueItem; mode: Mode }) {
         <label className="form-field">
           <span>{mode === "followUp" ? "Follow-up message" : "First message"}</span>
           <textarea
-            rows={8}
+            rows={mode === "followUp" ? 8 : 15}
             maxLength={1000}
             value={text}
             onChange={(event) => setText(event.target.value)}
@@ -276,7 +277,9 @@ function QueueCard({ item, mode }: { item: WhatsappQueueItem; mode: Mode }) {
           ) : null}
           {stage === "agreed" ? (
             <Link className="button-primary" href={`/leads/${item._id}`}>
-              Add their email and permission →
+              {item.hasEmail
+                ? "Record their permission →"
+                : "Add their email and permission →"}
             </Link>
           ) : null}
           {stage ? (
@@ -293,7 +296,9 @@ function QueueCard({ item, mode }: { item: WhatsappQueueItem; mode: Mode }) {
       ) : stage === "agreed" ? (
         <div className="whatsapp-actions">
           <Link className="button-primary" href={`/leads/${item._id}`}>
-            Add their email and permission →
+            {item.hasEmail
+              ? "Record their permission →"
+              : "Add their email and permission →"}
           </Link>
         </div>
       ) : null}
@@ -377,17 +382,17 @@ export function WhatsappQueue({
       {!items.length ? (
         <section className="leads-empty-state">
           <p className="eyebrow">NOTHING TO MESSAGE</p>
-          <h2>No phone-only leads yet</h2>
+          <h2>Nobody to message yet</h2>
           <p>
-            Leads appear here when a listing has a phone number but no email. Run a search
-            on <Link href="/search">Find leads</Link>.
+            Leads appear here when a listing has a phone number and can’t be emailed yet.
+            Run a search on <Link href="/search">Find leads</Link>.
           </p>
         </section>
       ) : null}
 
       <Section
         title="Replied"
-        hint="Ask for the best email, then add it with their permission on the lead."
+        hint="Make the sample you offered and send it here in the chat. If they prefer email, add their address and permission on the lead."
         items={replied}
         mode="replied"
       />
@@ -419,10 +424,9 @@ export function WhatsappQueue({
       ) : null}
       {unreachableNumbers ? (
         <p className="whatsapp-meta">
-          {unreachableNumbers} phone-only lead{unreachableNumbers === 1 ? "" : "s"} could
-          not be converted to an international number (unknown country). Add the country
-          code to the phone on the lead to include{" "}
-          {unreachableNumbers === 1 ? "it" : "them"}.
+          {unreachableNumbers} lead{unreachableNumbers === 1 ? "" : "s"} could not be
+          converted to an international number (unknown country). Add the country code to
+          the phone on the lead to include {unreachableNumbers === 1 ? "it" : "them"}.
         </p>
       ) : null}
     </>

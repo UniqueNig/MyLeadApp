@@ -7,7 +7,7 @@ import {
 } from "@/components/whatsapp/whatsapp-queue";
 import { Pagination } from "@/components/ui/pagination";
 import { connectToDatabase } from "@/lib/db";
-import type { LeadStatus } from "@/lib/leads/constants";
+import { whatsappFilter } from "@/lib/leads/channel";
 import { whatsappDigits } from "@/lib/leads/contact-links";
 import { pickWhatsappNumber } from "@/lib/whatsapp/mobile";
 import { PAGE_SIZES, pageWindow, parsePage } from "@/lib/pagination";
@@ -40,14 +40,13 @@ export default async function WhatsappPage({ searchParams }: PageProps) {
   const params = await searchParams;
   await connectToDatabase();
 
-  const phoneOnly = {
-    phone: { $exists: true, $nin: [null, ""] },
-    email: { $in: [null, ""] },
-    status: { $in: ["new", "qualified"] as LeadStatus[] },
-  };
+  const settings = await WorkspaceSettings.findOne({ key: "owner" })
+    .select("senderName senderRole portfolioUrl sampleProjects timeZone outreachBasis")
+    .lean();
+  const reachable = await whatsappFilter(settings?.outreachBasis);
   // Not contacted yet, including ones opened in WhatsApp but not confirmed sent.
   const readyFilter = {
-    ...phoneOnly,
+    ...reachable,
     $or: [
       { whatsappOutreach: { $exists: false } },
       { "whatsappOutreach.stage": "opened" as WhatsappStage },
@@ -56,10 +55,9 @@ export default async function WhatsappPage({ searchParams }: PageProps) {
   const readyTotal = await Lead.countDocuments(readyFilter);
   const pager = pageWindow(readyTotal, parsePage(params.page), PAGE_SIZES.whatsapp);
 
-  const [settings, niches, inProgress, ready] = await Promise.all([
-    WorkspaceSettings.findOne({ key: "owner" }).select("senderName senderRole timeZone"),
+  const [niches, inProgress, ready] = await Promise.all([
     Niche.find({ active: true }).select("name pitchAngles").lean(),
-    Lead.find({ ...phoneOnly, "whatsappOutreach.stage": { $in: OPEN_STAGES } })
+    Lead.find({ ...reachable, "whatsappOutreach.stage": { $in: OPEN_STAGES } })
       .sort({ "whatsappOutreach.messagedAt": 1, _id: 1 })
       .limit(MAX_IN_PROGRESS),
     Lead.find(readyFilter)
@@ -72,6 +70,8 @@ export default async function WhatsappPage({ searchParams }: PageProps) {
   const sender = {
     senderName: settings?.senderName ?? "",
     senderRole: settings?.senderRole ?? "",
+    portfolioUrl: settings?.portfolioUrl ?? "",
+    sampleProjects: settings?.sampleProjects ?? [],
   };
   const timeZone = settings?.timeZone || "Africa/Lagos";
   const pitchByNiche = new Map(
@@ -108,6 +108,7 @@ export default async function WhatsappPage({ searchParams }: PageProps) {
       city: lead.city ?? "",
       niche: lead.niche ?? "",
       phone: lead.phone ?? "",
+      hasEmail: Boolean(lead.email),
       digits,
       stage: lead.whatsappOutreach?.stage ?? null,
       openedAt: lead.whatsappOutreach?.openedAt?.toISOString() ?? null,
@@ -139,8 +140,8 @@ export default async function WhatsappPage({ searchParams }: PageProps) {
             WhatsApp outreach<span className="heading-period">.</span>
           </h1>
           <p>
-            For businesses that list a phone number but no email. Ask first, one person at
-            a time, and move to email only when they agree.
+            For businesses with a phone number that you can’t email yet, because they list
+            no email or it needs their permission first. Message one at a time.
           </p>
         </div>
       </div>
@@ -149,6 +150,12 @@ export default async function WhatsappPage({ searchParams }: PageProps) {
         <p className="form-error" role="alert">
           Add your name and role in <Link href="/settings">Settings</Link> so messages can
           introduce you.
+        </p>
+      ) : !sender.sampleProjects.some((project) => project.url) ? (
+        <p className="form-success" role="note">
+          Tip: add two or three projects with links in{" "}
+          <Link href="/settings">Settings</Link>. Each message will then show the project
+          closest to that business.
         </p>
       ) : null}
 

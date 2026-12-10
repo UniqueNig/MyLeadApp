@@ -12,6 +12,7 @@ export type DailyEmailSummary = {
   followUpsCreated: number;
   pendingAfter: number;
   approvedWaiting: number;
+  whatsappReady?: number;
   replies: number;
   bounces: number;
   failedLeads: number;
@@ -147,6 +148,7 @@ function buildSummaryHtml(day: string, summary: DailyEmailSummary, appBaseUrl?: 
                   ${detailRow("Follow-up drafts created", summary.followUpsCreated)}
                   ${detailRow("Drafts waiting for review", summary.pendingAfter)}
                   ${detailRow("Approved and awaiting scheduled sending", summary.approvedWaiting)}
+                  ${detailRow("Businesses to message on WhatsApp", summary.whatsappReady ?? 0)}
                   ${detailRow("Replies marked today", summary.replies)}
                   ${detailRow("Bounces today", summary.bounces)}
                   ${detailRow("Leads needing preparation retry", summary.failedLeads)}
@@ -193,6 +195,7 @@ export async function sendDailySummaryEmail(day: string, summary: DailyEmailSumm
     `Follow-up drafts created: ${summary.followUpsCreated}`,
     `Drafts waiting for your review: ${summary.pendingAfter}`,
     `Approved and waiting for scheduled sending: ${summary.approvedWaiting}`,
+    `Businesses to message on WhatsApp: ${summary.whatsappReady ?? 0}`,
     `Replies marked today: ${summary.replies}`,
     `Bounces today: ${summary.bounces}`,
     `Leads needing preparation retry: ${summary.failedLeads}`,

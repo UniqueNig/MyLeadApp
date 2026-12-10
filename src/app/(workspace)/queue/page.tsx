@@ -20,19 +20,30 @@ import { WorkspaceSettings } from "@/models/WorkspaceSettings";
 
 export const metadata: Metadata = { title: "Approval queue" };
 
+const PAGE_LIMIT = 25;
+const MAX_PENDING = 300;
+
 export default async function ApprovalQueuePage() {
   await connection();
   await connectToDatabase();
 
-  const drafts = await EmailDraft.find({ status: "pending" })
+  const pending = await EmailDraft.find({ status: "pending" })
     .sort({ createdAt: 1 })
-    .limit(25);
-  const leadIds = drafts.map((draft) => draft.leadId);
-  const leads = await Lead.find({ _id: { $in: leadIds } });
+    .limit(MAX_PENDING);
+  const leads = await Lead.find({ _id: { $in: pending.map((draft) => draft.leadId) } });
   const leadById = new Map(leads.map((lead) => [lead._id.toString(), lead]));
   const outreachRules = await WorkspaceSettings.findOne({ key: "owner" })
     .select("outreachBasis")
     .lean();
+  // Drafts that can be approved come first, so ones waiting for permission
+  // never push them off the page.
+  const canApprove = (draft: (typeof pending)[number]) => {
+    const lead = leadById.get(draft.leadId.toString());
+    return Boolean(lead && isOutreachAllowed(lead, outreachRules?.outreachBasis));
+  };
+  const approvable = pending.filter(canApprove);
+  const needPermission = pending.filter((draft) => !canApprove(draft));
+  const drafts = [...approvable, ...needPermission].slice(0, PAGE_LIMIT);
   const items: ApprovalQueueItem[] = drafts.flatMap((draft) => {
     const lead = leadById.get(draft.leadId.toString());
     if (!lead) return [];
@@ -50,6 +61,7 @@ export default async function ApprovalQueuePage() {
           niche: lead.niche ?? "",
           score: lead.score,
           hasPermission: isOutreachAllowed(lead, outreachRules?.outreachBasis),
+          hasPhone: Boolean(lead.phone),
           needSignals: lead.needSignals.map((signal) => ({
             key: signal.key,
             value: signal.value,
@@ -125,6 +137,7 @@ export default async function ApprovalQueuePage() {
         initialItems={items}
         initialApprovedWaiting={approvedWaiting}
         initialTotalPending={totalPending}
+        initialNeedPermission={needPermission.length}
         initialSentToday={sentToday}
         dailyLimit={dailyLimit}
         lastAutomation={lastAutomation}
