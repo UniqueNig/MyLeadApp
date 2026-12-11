@@ -352,8 +352,8 @@ export function ApprovalQueue({
             )
           ) : (
             <p>
-              Uses your active saved search profiles. The hosted daily schedule still
-              needs to be connected.
+              Searches around the world and in your saved searches. The hosted daily
+              schedule still needs to be connected.
             </p>
           )}
         </div>

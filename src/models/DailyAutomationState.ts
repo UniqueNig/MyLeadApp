@@ -18,9 +18,13 @@ export interface DailyAutomationStateDocument extends mongoose.Document {
   lockUntil?: Date;
   lastRunDay?: string;
   lastRunAt?: Date;
+  /** Next turn of the worldwide rotation. Kept on the "daily" record. */
+  worldTurn?: number;
   lastOutcome?: AutomationOutcome;
   lastSummary?: {
     profileName?: string;
+    /** What was searched, such as "Clinics and dental in Toronto, Canada". */
+    targets?: string[];
     searched: number;
     imported: number;
     enriched: number;
@@ -58,9 +62,11 @@ const DailyAutomationStateSchema = new mongoose.Schema<DailyAutomationStateDocum
     lockUntil: { type: Date },
     lastRunDay: { type: String },
     lastRunAt: { type: Date },
+    worldTurn: { type: Number, min: 0 },
     lastOutcome: { type: String, enum: ["completed", "skipped", "failed"] },
     lastSummary: {
       profileName: { type: String, trim: true, maxlength: 80 },
+      targets: { type: [String], default: undefined },
       searched: { type: Number, min: 0, default: 0 },
       imported: { type: Number, min: 0, default: 0 },
       enriched: { type: Number, min: 0, default: 0 },

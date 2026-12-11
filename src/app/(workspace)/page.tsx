@@ -205,6 +205,12 @@ export default async function OverviewPage() {
         timeZone: "Africa/Lagos",
       }).format(automation.lastRunAt)
     : "";
+  // The most recent round, whether that was the morning run or an extra search.
+  const latestRun =
+    refill?.lastRunAt && automation?.lastRunAt && refill.lastRunAt > automation.lastRunAt
+      ? refill
+      : automation;
+  const searchedPlaces = latestRun?.lastSummary?.targets;
 
   return (
     <div className="overview-page">
@@ -215,8 +221,8 @@ export default async function OverviewPage() {
             Welcome to your workspace<span className="heading-period">.</span>
           </h1>
           <p className="page-subtitle">
-            Review initial emails and follow-ups here. Daily preparation uses your active
-            search profiles.
+            Review initial emails and follow-ups here. New leads come from around the
+            world and from your saved searches.
           </p>
         </div>
         <div className="page-heading-art" aria-hidden="true">
@@ -381,6 +387,11 @@ export default async function OverviewPage() {
           ) : (
             <p>The protected daily scheduler has not completed a run yet.</p>
           )}
+          {searchedPlaces?.length ? (
+            <p className="analytics-empty-note">
+              Last searched: {searchedPlaces.join("; ")}.
+            </p>
+          ) : null}
           {automation?.lastOutcome === "failed" ? (
             <p className="form-error">
               {automation.lastError ?? "Daily lead preparation failed."}

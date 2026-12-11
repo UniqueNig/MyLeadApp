@@ -8,6 +8,7 @@ import {
   OUTREACH_BASIS_LABELS,
   type OutreachBasis,
 } from "@/lib/compliance/permission";
+import { WORLD_CITY_COUNT, WORLD_COUNTRY_COUNT } from "@/lib/discovery/world-places";
 import { formatProjects, parseProjects } from "@/lib/drafts/proof";
 
 export type SenderProfileValues = {
@@ -27,6 +28,7 @@ export type SenderProfileValues = {
   sendWindowEnd: string;
   timeZone: string;
   followUpsEnabled: boolean;
+  searchWorldwide: boolean;
   outreachBasis: OutreachBasis;
 };
 
@@ -323,6 +325,24 @@ export function SenderProfileForm({
               Weekdays, in each recipient’s local time (from their country and city), so a
               London email goes out in London’s morning. Emails are spaced 3 to 12 minutes
               apart.
+            </small>
+          </label>
+          <label className="form-field field-wide follow-up-setting">
+            <span>Where to find leads</span>
+            <span className="checkbox-field-row">
+              <input
+                type="checkbox"
+                checked={values.searchWorldwide}
+                onChange={(event) => update("searchWorldwide", event.target.checked)}
+              />
+              Search worldwide
+            </span>
+            <small>
+              Daily preparation moves through {WORLD_CITY_COUNT} cities in{" "}
+              {WORLD_COUNTRY_COUNT} countries, a different continent each time, using
+              every active niche. Your saved searches still get a turn in every run.
+              Countries that need consent before any marketing email to a company, such as
+              Germany and Italy, are left out.
             </small>
           </label>
           <label className="form-field field-wide follow-up-setting">

@@ -26,6 +26,7 @@ export interface WorkspaceSettingsDocument extends mongoose.Document {
   sendWindowEnd: string;
   timeZone: string;
   followUpsEnabled: boolean;
+  searchWorldwide: boolean;
   outreachBasis: OutreachBasis;
   createdAt: Date;
   updatedAt: Date;
@@ -75,6 +76,7 @@ const WorkspaceSettingsSchema = new mongoose.Schema<WorkspaceSettingsDocument>(
     sendWindowEnd: { type: String, match: /^([01]\d|2[0-3]):[0-5]\d$/, default: "16:00" },
     timeZone: { type: String, trim: true, maxlength: 80, default: "Africa/Lagos" },
     followUpsEnabled: { type: Boolean, default: false },
+    searchWorldwide: { type: Boolean, default: true },
     outreachBasis: {
       type: String,
       enum: OUTREACH_BASES,

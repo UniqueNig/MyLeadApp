@@ -3,7 +3,7 @@ import { DismissedPlace } from "@/models/DismissedPlace";
 import { Lead } from "@/models/Lead";
 import type { LeadDocument } from "@/models/Lead";
 import type { NicheDocument } from "@/models/Niche";
-import { searchOpenStreetMap } from "@/lib/discovery/osm";
+import { contactRank, searchOpenStreetMap } from "@/lib/discovery/osm";
 import { emailTypeFor } from "@/lib/enrichment/analyze";
 import { isDuplicateKeyError } from "@/lib/leads/errors";
 import { domainFromWebsite, escapeRegex } from "@/lib/leads/normalize";
@@ -12,13 +12,18 @@ export async function discoverAndImportBusinesses(input: {
   niche: NicheDocument;
   city: string;
   country: string;
+  /** Most new leads to save. Businesses already saved don't use up this number. */
   maxResults: number;
+  point?: { latitude: number; longitude: number };
+  /** Leave out chains, and listings with no email, website, or phone. */
+  prospectsOnly?: boolean;
 }) {
   const discovery = await searchOpenStreetMap(
     input.niche,
     input.city,
     input.country,
     input.maxResults,
+    input.point,
   );
   const exclusions = await BusinessExclusion.find().lean();
   // Places removed earlier as unreachable stay out, unless the listing now has
@@ -111,6 +116,10 @@ export async function discoverAndImportBusinesses(input: {
       duplicates += 1;
       continue;
     }
+
+    // Keep going after the limit, so saved leads still pick up new details.
+    if (created.length >= input.maxResults) continue;
+    if (input.prospectsOnly && contactRank(business) === 0) continue;
 
     seenPlaces.add(business.placeId);
     if (domain) seenDomains.add(domain);

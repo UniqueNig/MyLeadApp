@@ -16,7 +16,8 @@ type SafePage = {
   body: string;
   fetchedAt: number;
 };
-type RobotsResult = { rules: RobotsRule[]; allowed: boolean };
+/** `origin` is where the site really lives, after any move between www and no www. */
+type RobotsResult = { rules: RobotsRule[]; allowed: boolean; origin: string };
 type EnrichedSitePages = {
   pages: SafePage[];
   hasViewport: boolean;
@@ -25,7 +26,7 @@ type EnrichedSitePages = {
 
 declare global {
   var __fieldnoteRobotsCache:
-    Map<string, { rules: RobotsRule[]; loadedAt: number }> | undefined;
+    Map<string, { rules: RobotsRule[]; origin: string; loadedAt: number }> | undefined;
 }
 
 function isPrivateIPv4(address: string) {
@@ -274,13 +275,20 @@ async function fetchLimited(
   throw new Error("The website redirected too many times.");
 }
 
+/** example.com and www.example.com are one site; many sites forward one to the other. */
+function isSameSite(left: URL, right: URL) {
+  const bare = (url: URL) => url.hostname.toLowerCase().replace(/^www\./, "");
+  return bare(left) === bare(right);
+}
+
 async function loadRobots(originUrl: URL, deadline: number): Promise<RobotsResult> {
   const cache = (globalThis.__fieldnoteRobotsCache ??= new Map());
   const robotsUrl = new URL("/robots.txt", originUrl.origin);
   const cached = cache.get(robotsUrl.origin);
   if (cached && Date.now() - cached.loadedAt < 30 * 60 * 1000) {
-    return { rules: cached.rules, allowed: true };
+    return { rules: cached.rules, allowed: true, origin: cached.origin };
   }
+  const refused = { rules: [], allowed: false, origin: robotsUrl.origin };
 
   try {
     const page = await fetchLimited(
@@ -288,21 +296,21 @@ async function loadRobots(originUrl: URL, deadline: number): Promise<RobotsResul
       deadline,
       MAX_ROBOTS_BYTES,
       async (target) => {
-        if (target.hostname !== robotsUrl.hostname) return false;
+        if (!isSameSite(target, robotsUrl)) return false;
         return target.protocol === "https:" || robotsUrl.protocol === "http:";
       },
     );
-    if ([401, 403].includes(page.status)) return { rules: [], allowed: false };
-    if (![200, 404, 410].includes(page.status)) {
-      return { rules: [], allowed: false };
-    }
+    if (![200, 404, 410].includes(page.status)) return refused;
     const rules =
       page.status === 404 || page.status === 410 ? [] : parseRobotsRules(page.body);
-    cache.set(robotsUrl.origin, { rules, loadedAt: Date.now() });
-    return { rules, allowed: true };
+    const { origin } = new URL(page.url);
+    const entry = { rules, origin, loadedAt: Date.now() };
+    cache.set(robotsUrl.origin, entry);
+    cache.set(origin, entry);
+    return { rules, allowed: true, origin };
   } catch {
     // If robots.txt cannot be read, fail closed instead of crawling without permission.
-    return { rules: [], allowed: false };
+    return refused;
   }
 }
 
@@ -364,11 +372,11 @@ export async function fetchPublicWebsite(input: string): Promise<EnrichedSitePag
   }
 
   const pageUrls = [
-    new URL("/", homepage.origin),
-    ...COMMON_PATHS.map((path) => new URL(path, homepage.origin)),
+    new URL("/", homepageRobots.origin),
+    ...COMMON_PATHS.map((path) => new URL(path, homepageRobots.origin)),
   ];
   const robotsByOrigin = new Map<string, RobotsRule[]>([
-    [homepage.origin, homepageRobots.rules],
+    [homepageRobots.origin, homepageRobots.rules],
   ]);
   const fetched = await Promise.all(
     pageUrls.map(async (pageUrl) => {
@@ -377,7 +385,7 @@ export async function fetchPublicWebsite(input: string): Promise<EnrichedSitePag
         return null;
       try {
         return await fetchLimited(pageUrl, deadline, MAX_HTML_BYTES, async (target) => {
-          if (target.hostname !== pageUrl.hostname) return false;
+          if (!isSameSite(target, pageUrl)) return false;
           let targetRules = robotsByOrigin.get(target.origin);
           if (!targetRules) {
             const result = await loadRobots(target, deadline);

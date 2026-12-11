@@ -23,6 +23,9 @@ declare global {
   var __fieldnoteNominatimCooldownUntil: number | undefined;
 }
 
+/** Enough listings to reach past the businesses saved by earlier searches. */
+const MIN_LISTINGS = 300;
+
 type Coordinates = { latitude: number; longitude: number; displayName: string };
 
 type NominatimResult = {
@@ -174,6 +177,19 @@ async function honorGeocoderRateLimit(service: "Nominatim" | "Photon") {
   }
 }
 
+async function saveCoordinates(city: string, country: string, coordinates: Coordinates) {
+  const key = normalizeLocationKey(city, country);
+  try {
+    await GeocodeCache.updateOne(
+      { key },
+      { $set: { city, country, ...coordinates, cachedAt: new Date() } },
+      { upsert: true },
+    );
+  } catch {
+    // A simultaneous search may have filled this cache entry first.
+  }
+}
+
 async function geocodeCity(city: string, country: string): Promise<Coordinates> {
   const key = normalizeLocationKey(city, country);
   const cached = await GeocodeCache.findOne({ key }).lean();
@@ -308,15 +324,7 @@ async function geocodeCity(city: string, country: string): Promise<Coordinates> 
     );
   }
 
-  try {
-    await GeocodeCache.updateOne(
-      { key },
-      { $set: { city, country, ...coordinates, cachedAt: new Date() } },
-      { upsert: true },
-    );
-  } catch {
-    // A simultaneous search may have filled this cache entry first.
-  }
+  await saveCoordinates(city, country, coordinates);
   return coordinates;
 }
 
@@ -336,7 +344,7 @@ function buildOverpassQuery(
     const value = filter.slice(separator + 1);
     return `nwr["${key}"="${value}"](around:${SEARCH_RADIUS_METERS},${coordinates.latitude},${coordinates.longitude});`;
   });
-  const outputLimit = Math.min(500, Math.max(limit * 6, limit));
+  const outputLimit = Math.min(500, Math.max(limit * 6, MIN_LISTINGS));
   return `[out:json][timeout:${OVERPASS_QUERY_TIMEOUT_SECONDS}][maxsize:25000000];\n(${clauses.join("\n")});\nout center tags qt ${outputLimit};`;
 }
 
@@ -412,19 +420,20 @@ function businessFromElement(
     city: locality?.slice(0, 120),
     country,
     phone: firstTag(tags, "phone", "contact:phone")?.slice(0, 60),
+    isChain: Boolean(tags["brand:wikidata"]),
   };
 }
 
-function contactRank(business: DiscoveredBusiness) {
+/** How reachable a listing is. 0 means it isn't worth a place in a daily search. */
+export function contactRank(business: DiscoveredBusiness) {
+  if (business.isChain) return 0;
   return (business.email ? 4 : 0) + (business.website ? 2 : 0) + (business.phone ? 1 : 0);
 }
 
 const OVERPASS_BASE = "https://ovp.dresel.systems";
-// Worldwide public instances used when the regional server can't answer.
-const WORLDWIDE_OVERPASS = [
-  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-  "https://overpass-api.de/api/interpreter",
-];
+// Worldwide public instance used when the regional server can't answer.
+// Don't add overpass-api.de: its operators have banned queries from this project.
+const WORLDWIDE_OVERPASS = ["https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
 
 /** Which regional extract covers a point. Rough boxes; fallbacks cover gaps. */
 function overpassRegion({ latitude: lat, longitude: lon }: Coordinates) {
@@ -492,6 +501,15 @@ async function queryOverpass(endpoint: string, data: string): Promise<OverpassRe
   }
 
   const result = (await response.json()) as OverpassResult;
+  // A refusal can arrive as a normal 200 reply. Without this check it would look
+  // like a city with no businesses.
+  if (!Array.isArray(result.elements)) {
+    console.warn("Public map service refused the search", {
+      service: "Overpass",
+      host: new URL(endpoint).host,
+    });
+    throw new Error("The map search service refused this search.");
+  }
   if (result.remark) {
     throw new Error(
       "The map search reached a public-service limit. Wait before trying again.",
@@ -500,13 +518,31 @@ async function queryOverpass(endpoint: string, data: string): Promise<OverpassRe
   return result;
 }
 
+/**
+ * Businesses around a city, ones with a public contact route first. It can
+ * return more than `maxResults`: the caller knows which are already saved, so it
+ * decides which new ones to keep. Pass `point` when the location is known, so no
+ * geocoder is needed.
+ */
 export async function searchOpenStreetMap(
   niche: NicheDocument,
   city: string,
   country: string,
   maxResults: number,
+  point?: { latitude: number; longitude: number },
 ) {
-  const coordinates = await geocodeCity(city, country);
+  let coordinates: Coordinates;
+  if (point) {
+    coordinates = {
+      latitude: point.latitude,
+      longitude: point.longitude,
+      displayName: `${city}, ${country}`,
+    };
+    // Sending reads this cache to work out the recipient's time zone.
+    await saveCoordinates(city, country, coordinates);
+  } else {
+    coordinates = await geocodeCity(city, country);
+  }
   const { OSM_OVERPASS_URL } = getAppEnv();
   const query = buildOverpassQuery(niche, coordinates, maxResults);
 
@@ -536,13 +572,9 @@ export async function searchOpenStreetMap(
     if (business) unique.set(business.placeId, business);
   }
 
-  // Overpass returns more listings than requested. Keep the ones with a public
-  // contact route first (published email, then official website, then phone);
-  // listings without any are still kept when there is room. Sort is stable, so
-  // map order is preserved within each group.
-  const businesses = [...unique.values()]
-    .sort((a, b) => contactRank(b) - contactRank(a))
-    .slice(0, maxResults);
+  // Published email first, then official website, then phone. Sort is stable,
+  // so map order is preserved within each group.
+  const businesses = [...unique.values()].sort((a, b) => contactRank(b) - contactRank(a));
 
   return {
     businesses,

@@ -12,6 +12,8 @@ import {
   discoverAndImportBusinesses,
   findBacklogForTarget,
 } from "@/lib/discovery/run-search";
+import { ensureNichePresets } from "@/lib/discovery/niches";
+import { worldTurn } from "@/lib/discovery/world-places";
 import { enrichLeadDocument } from "@/lib/enrichment/run";
 import {
   countReviewableDrafts,
@@ -36,12 +38,15 @@ const QUEUE_TARGET = 25;
 const TARGETS_PER_RUN = 4;
 const MAX_SEARCH_RESULTS = 20;
 const LEADS_PER_TARGET = 10;
-const MAX_LEADS_TO_PROCESS = 30;
+/** Small, so every new lead from a worldwide search is researched in the same run. */
+const WORLD_LEADS_PER_TARGET = 7;
+const MAX_LEADS_TO_PROCESS = 40;
 const MAX_CATCH_UP = 10;
 const LEASE_DURATION_MS = 30 * 60 * 1000;
 
 type DailySummary = {
   profileName?: string;
+  targets?: string[];
   searched: number;
   imported: number;
   enriched: number;
@@ -158,6 +163,58 @@ async function finishDailyLease(
   await DailyAutomationState.updateOne({ key: "daily", lockId }, update);
 }
 
+type SearchTarget = {
+  key: string;
+  source: string;
+  niche: NicheDocument;
+  city: string;
+  country: string;
+  maxResults: number;
+  point?: { latitude: number; longitude: number };
+};
+
+/** The next city and niche of the worldwide rotation, moving it on by one turn. */
+async function nextWorldTarget(): Promise<SearchTarget | null> {
+  const niches = await Niche.find({ active: true }).sort({ name: 1, _id: 1 });
+  if (!niches.length) return null;
+  const before = await DailyAutomationState.findOneAndUpdate(
+    { key: "daily" },
+    { $inc: { worldTurn: 1 }, $setOnInsert: { key: "daily" } },
+    { upsert: true, returnDocument: "before" },
+  ).lean();
+  const { place, nicheIndex } = worldTurn(before?.worldTurn ?? 0, niches.length);
+  const niche = niches[nicheIndex];
+  return {
+    key: `world:${niche._id}:${place.city}:${place.country}`,
+    source: "Worldwide",
+    niche,
+    city: place.city,
+    country: place.country,
+    maxResults: WORLD_LEADS_PER_TARGET,
+    point: { latitude: place.latitude, longitude: place.longitude },
+  };
+}
+
+/** The next city and niche from the owner's saved searches, oldest first. */
+async function nextProfileTarget(): Promise<SearchTarget | null> {
+  const target = await pickNextTarget();
+  if (!target) return null;
+  // Advance the rotation first so a failed search doesn't block the next target.
+  const { profile, niche, city } = target;
+  profile.lastRunAt = new Date();
+  profile.nextNicheIndex = (target.selectedNicheIndex + 1) % profile.nicheIds.length;
+  profile.nextCityIndex = (target.cityIndex + 1) % profile.cities.length;
+  await profile.save();
+  return {
+    key: `${profile._id}:${niche._id}:${city}`,
+    source: profile.name,
+    niche,
+    city,
+    country: profile.country,
+    maxResults: MAX_SEARCH_RESULTS,
+  };
+}
+
 async function pickNextTarget() {
   const profiles = await SearchProfile.find({ active: true }).sort({
     lastRunAt: 1,
@@ -260,7 +317,7 @@ async function executeDailyRun(
     }
   }
   const settings = await WorkspaceSettings.findOne({ key: "owner" })
-    .select("outreachBasis scoreThreshold")
+    .select("outreachBasis scoreThreshold searchWorldwide")
     .lean();
   const basis = settings?.outreachBasis;
   const pendingBefore = await countReviewableDrafts(basis);
@@ -293,7 +350,10 @@ async function executeDailyRun(
     return finalizeSummary(summary, basis);
   }
 
-  // Several niche/city targets per run, rotating through every active profile.
+  // Several niche/city targets per run. With worldwide search on, the saved
+  // searches get the first turn and the rest go around the world.
+  const worldwide = settings?.searchWorldwide ?? true;
+  if (worldwide) await ensureNichePresets();
   const candidateIds: string[] = [];
   // Leads researched earlier that can be emailed now, for example because
   // permission was just recorded or the outreach rule changed.
@@ -312,20 +372,16 @@ async function executeDailyRun(
   const profileNames = new Set<string>();
   const visited = new Set<string>();
   const searchProblems: string[] = [];
+  const targets: string[] = [];
   for (let round = 0; round < TARGETS_PER_RUN; round += 1) {
-    const target = await pickNextTarget();
-    if (!target) break;
-    const targetKey = `${target.profile._id}:${target.niche._id}:${target.city}`;
-    if (visited.has(targetKey)) break;
-    visited.add(targetKey);
-    profileNames.add(target.profile.name);
-
-    // Advance the rotation first so a failed search doesn't block the next target.
-    target.profile.lastRunAt = new Date();
-    target.profile.nextNicheIndex =
-      (target.selectedNicheIndex + 1) % target.profile.nicheIds.length;
-    target.profile.nextCityIndex = (target.cityIndex + 1) % target.profile.cities.length;
-    await target.profile.save();
+    const target =
+      worldwide && round > 0
+        ? await nextWorldTarget()
+        : ((await nextProfileTarget()) ?? (worldwide ? await nextWorldTarget() : null));
+    if (!target || visited.has(target.key)) break;
+    visited.add(target.key);
+    profileNames.add(target.source);
+    targets.push(`${target.niche.name} in ${target.city}, ${target.country}`);
 
     let found: { _id: { toString(): string } }[] = [];
     try {
@@ -333,8 +389,10 @@ async function executeDailyRun(
       const discovery = await discoverAndImportBusinesses({
         niche: target.niche,
         city: target.city,
-        country: target.profile.country,
-        maxResults: MAX_SEARCH_RESULTS,
+        country: target.country,
+        maxResults: target.maxResults,
+        point: target.point,
+        prospectsOnly: true,
       });
       summary.searched += discovery.searched;
       summary.imported += discovery.imported;
@@ -345,7 +403,7 @@ async function executeDailyRun(
     const backlog = await findBacklogForTarget({
       niche: target.niche.name,
       city: target.city,
-      country: target.profile.country,
+      country: target.country,
       limit: LEADS_PER_TARGET,
     });
     for (const lead of [...found, ...backlog].slice(0, LEADS_PER_TARGET)) {
@@ -353,9 +411,11 @@ async function executeDailyRun(
       if (!candidateIds.includes(id)) candidateIds.push(id);
     }
   }
+  if (targets.length) summary.targets = targets;
   if (!visited.size) {
-    summary.skippedReason =
-      "No active saved search profile with an active niche was found.";
+    summary.skippedReason = worldwide
+      ? "Every niche is hidden, so there was nothing to search for."
+      : "Worldwide search is off and no active saved search was found.";
     // Leads found earlier can still be drafted without a new search.
     if (!candidateIds.length) return finalizeSummary(summary, basis);
   }

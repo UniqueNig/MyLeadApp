@@ -22,6 +22,7 @@ const DEFAULT_SETTINGS = {
   sendWindowEnd: "16:00",
   timeZone: "Africa/Lagos",
   followUpsEnabled: false,
+  searchWorldwide: true,
   outreachBasis: "consent_required",
 };
 

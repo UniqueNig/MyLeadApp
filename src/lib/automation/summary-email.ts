@@ -5,6 +5,7 @@ import {
 import { getAppEnv } from "@/lib/env";
 
 export type DailyEmailSummary = {
+  targets?: string[];
   noDraftReasons?: NoDraftReasonCounts;
   searched: number;
   imported: number;
@@ -89,6 +90,12 @@ function buildSummaryHtml(day: string, summary: DailyEmailSummary, appBaseUrl?: 
         </table>
       </td></tr>`
     : "";
+  const placesSection = summary.targets?.length
+    ? `<tr><td class="email-gutter" style="padding:0 26px 21px;">
+        <div style="color:#80c2a7;font-family:'Bricolage Grotesque','Trebuchet MS',Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:1.2px;line-height:15px;">WHERE IT SEARCHED</div>
+        <p style="margin:6px 0 0;color:#c7d2cc;font-family:'Bricolage Grotesque','Trebuchet MS',Arial,sans-serif;font-size:13px;line-height:21px;">${summary.targets.map(escapeHtml).join("<br>")}</p>
+      </td></tr>`
+    : "";
   const action = reviewUrl
     ? `<tr><td align="center" style="padding:0 26px 25px;">
         <a href="${escapeHtml(reviewUrl)}" style="display:inline-block;background:#28634f;border:1px solid #43866c;border-radius:10px;color:#ffffff;font-family:'Bricolage Grotesque','Trebuchet MS',Arial,sans-serif;font-size:14px;font-weight:700;line-height:20px;padding:13px 20px;text-decoration:none;">Open your review queue&nbsp; &rarr;</a>
@@ -157,6 +164,7 @@ function buildSummaryHtml(day: string, summary: DailyEmailSummary, appBaseUrl?: 
               </td></tr>
             </table>
           </td></tr>
+          ${placesSection}
           ${reasonSection}
           ${note}
           ${action}
@@ -200,6 +208,9 @@ export async function sendDailySummaryEmail(day: string, summary: DailyEmailSumm
     `Bounces today: ${summary.bounces}`,
     `Leads needing preparation retry: ${summary.failedLeads}`,
     `Unreachable leads removed: ${summary.removedLeads ?? 0}`,
+    ...(summary.targets?.length
+      ? ["", "Where it searched:", ...summary.targets.map((target) => `- ${target}`)]
+      : []),
     ...(() => {
       const reasons = noDraftReasonEntries(summary.noDraftReasons);
       return reasons.length

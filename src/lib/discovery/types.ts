@@ -49,4 +49,6 @@ export type DiscoveredBusiness = {
   city?: string;
   country: string;
   phone?: string;
+  /** A branch of a known chain. Head office picks its suppliers, so it ranks last. */
+  isChain?: boolean;
 };

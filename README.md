@@ -32,7 +32,7 @@ A private, mobile-first outreach workspace for one freelance developer. It is be
 - Draft validation for required opt-out text, postal address, evidence, plain text, subject length, and the PRD word count
 - A mobile-first approval queue with lead evidence, editable subject/body, save edits, approve, reject with reason, skip, and bulk approve
 - Approval rechecks the current email, public source, suppression list, sender footer, opt-out link, score threshold, and email content before recording consent
-- A secret-protected daily endpoint that rotates active saved profiles, finds a small batch, researches websites, checks published emails, and drafts eligible leads until the 25-draft queue target is reached
+- A secret-protected daily endpoint that searches cities around the world and the active saved profiles, finds a small batch, researches websites, checks published emails, and drafts eligible leads until the 25-draft queue target is reached
 - Database locking prevents overlapping runs; repeat calls in the same Lagos calendar day are idempotent
 - The protected send scheduler considers only drafts with recorded owner approval and rechecks the recipient, public email source, sender footer, opt-out token, lead score, and suppression list before each provider call
 - Optional follow-up automation creates step 1 after 4 business days and step 2 after 9 business days from the initial email (at least one business day after step 1); each remains pending until owner approval
@@ -102,8 +102,8 @@ After signing in, open **Leads** and check these flows with a few business recor
 
 1. Save an active search profile with at least one active niche and city.
 2. Configure a private `CRON_SECRET` of at least 32 characters in the hosted environment.
-3. Call `POST /api/cron/daily` with `Authorization: Bearer <CRON_SECRET>`; confirm it rotates one niche/city pair and imports no more than 10 businesses.
-4. Confirm it researches at most 8 leads sequentially, uses the existing robots.txt and public-network checks, and drafts only leads with a published source email, passing DNS checks, sufficient score, and no suppression.
+3. Call `POST /api/cron/daily` with `Authorization: Bearer <CRON_SECRET>`; confirm it searches one saved niche/city pair and three cities from the worldwide list (four worldwide when there is no saved profile).
+4. Confirm it researches at most 40 leads sequentially, uses the existing robots.txt and public-network checks, and drafts only leads with a published source email, passing DNS checks, sufficient score, and no suppression.
 5. Call the endpoint again on the same Lagos calendar day; confirm it reports that the run already happened and creates no duplicates.
 6. Fill the pending queue to 25 and confirm a later run skips discovery.
 7. Confirm the queue reports the last run and that no outreach email is sent; an owner summary may be delivered if configured.
@@ -139,7 +139,7 @@ Free-tier limits and provider terms can change. Check the current terms before r
 
 ### OpenStreetMap service and data terms
 
-Daily automation runs only one saved niche/city pair per day, uses a cached city result, sends no autocomplete queries, and keeps Overpass searches small. Nominatim strongly discourages periodic geocoding, requires caching, and limits regular scripts to 4 requests per minute; this app keeps to one profile rotation per day and lets the owner switch endpoints. Review the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/) and [Overpass fair-use guidance](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html). OSM data is under ODbL; preserve the attribution link shown in the app and review the [OpenStreetMap copyright and license terms](https://www.openstreetmap.org/copyright) before redistributing a database extract.
+Each round of daily automation searches four niche/city pairs, up to five rounds per weekday, and keeps Overpass searches small. Nominatim strongly discourages periodic geocoding, requires caching, and limits regular scripts to 4 requests per minute; the worldwide cities carry their own coordinates (`src/lib/discovery/world-places.ts`), so only saved searches use it, with cached results, and the owner can switch endpoints. Review the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/) and [Overpass fair-use guidance](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html). OSM data is under ODbL; preserve the attribution link shown in the app and review the [OpenStreetMap copyright and license terms](https://www.openstreetmap.org/copyright) before redistributing a database extract.
 
 Set `OSM_NOMINATIM_URL`, `OSM_PHOTON_URL`, or `OSM_OVERPASS_URL` to another compatible endpoint if a public service asks the app to switch or becomes unavailable. Photon is used as a free fallback when Nominatim is unavailable. Keep searches small and user-triggered.
 

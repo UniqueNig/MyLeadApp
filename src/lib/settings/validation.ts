@@ -73,6 +73,7 @@ export const workspaceSettingsInputSchema = z
         }
       }, "Enter a valid IANA time zone."),
     followUpsEnabled: z.boolean().default(false),
+    searchWorldwide: z.boolean().default(true),
     outreachBasis: z.enum(OUTREACH_BASES).default("consent_required"),
   })
   .superRefine((value, context) => {
