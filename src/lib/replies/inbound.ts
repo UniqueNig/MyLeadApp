@@ -163,9 +163,22 @@ export async function handleInboundEmail(env: AppEnv, event: InboundEmailEvent) 
   const lead = sentEmail ? await Lead.findById(sentEmail.leadId) : null;
 
   if (sentEmail) {
+    const now = new Date();
+    // Keep the latest reply so the Replies page always shows where things stand.
+    await SentEmail.updateOne(
+      { _id: sentEmail._id },
+      {
+        $set: {
+          replySnippet: body.slice(0, 4000),
+          replyFrom: fromAddress,
+          replySubject: (event.subject ?? "").slice(0, 300),
+          lastReplyAt: now,
+        },
+      },
+    );
     await SentEmail.updateOne(
       { _id: sentEmail._id, repliedAt: { $exists: false } },
-      { $set: { repliedAt: new Date(), replySnippet: body.slice(0, 1000) } },
+      { $set: { repliedAt: now } },
     );
   }
   if (lead && STILL_OPEN_STATUSES.includes(lead.status)) {

@@ -101,7 +101,7 @@ export default async function OverviewPage() {
       key: "replies",
       count: repliesWaiting,
       label: "conversations to reply to",
-      href: "/leads?status=replied",
+      href: "/replies",
     },
     {
       key: "whatsapp-due",
@@ -141,7 +141,10 @@ export default async function OverviewPage() {
     {
       label: "Replies to follow up",
       value: String(repliesWaiting),
-      note: "Replied, interested, or meeting booked",
+      note: repliesWaiting
+        ? "Open your replies"
+        : "Replied, interested, or meeting booked",
+      ...(repliesWaiting ? { href: "/replies" } : {}),
     },
     {
       label: "Sent today",

@@ -5124,3 +5124,109 @@ html.dark .automation-result-waiting {
   line-height: 1.5;
   white-space: pre-wrap;
 }
+
+.reply-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.reply-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.reply-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.reply-card-head > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.reply-card-head strong {
+  color: var(--foreground);
+  font-size: 13px;
+}
+.reply-card-head small {
+  color: var(--muted);
+  font-size: 9px;
+}
+.reply-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.reply-kind {
+  display: inline-flex;
+  min-height: 23px;
+  align-items: center;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  font-size: 9px;
+  font-weight: 650;
+}
+.reply-kind-positive {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+}
+.reply-kind-negative {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.reply-thread {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.reply-sent summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 10px;
+}
+.reply-sent pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.reply-label {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 650;
+}
+.reply-theirs blockquote {
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--foreground);
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.reply-answer textarea {
+  resize: vertical;
+  line-height: 1.55;
+}
+.reply-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
