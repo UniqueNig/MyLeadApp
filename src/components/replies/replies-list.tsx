@@ -13,6 +13,8 @@ import {
 } from "@/lib/replies/suggest";
 
 export type ReplyItem = {
+  /** Opens the portfolio Studio's sample builder, prefilled for this business. */
+  sampleUrl: string;
   sentEmailId: string;
   leadId: string;
   companyName: string;
@@ -163,6 +165,14 @@ function ReplyCard({ item }: { item: ReplyItem }) {
           href={mailtoLink(item.replyFrom, item.replySubject, text)}
         >
           Open in email app
+        </a>
+        <a
+          className="button-quiet"
+          href={item.sampleUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Make a sample ↗
         </a>
         <button className="button-quiet" type="button" onClick={() => void copy()}>
           {copied ? "Copied" : "Copy text"}

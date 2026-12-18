@@ -12,6 +12,7 @@ import { leadFinding } from "@/lib/drafts/findings";
 import { whatsappDigits } from "@/lib/leads/contact-links";
 import { PAGE_SIZES, pageWindow, parsePage } from "@/lib/pagination";
 import { classifyReply, suggestReply } from "@/lib/replies/suggest";
+import { newSampleLink, STUDIO_SAMPLES_URL } from "@/lib/samples/studio-link";
 import { pickWhatsappNumber } from "@/lib/whatsapp/mobile";
 import { whatsappOpener } from "@/lib/whatsapp/outreach";
 import { EmailDraft } from "@/models/EmailDraft";
@@ -23,6 +24,12 @@ import { WorkspaceSettings } from "@/models/WorkspaceSettings";
 export const metadata = { title: "Replies" };
 
 const MAX_WHATSAPP_REPLIES = 50;
+
+/** The mobile number to hand to the sample builder, if the listing has one. */
+function mobileDigits(phone?: string, country?: string) {
+  const picked = pickWhatsappNumber(phone, country);
+  return picked.kind === "mobile" ? picked.digits : null;
+}
 
 type PageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -79,6 +86,10 @@ export default async function RepliesPage({ searchParams }: PageProps) {
       {
         sentEmailId: record._id.toString(),
         leadId: lead._id.toString(),
+        sampleUrl: newSampleLink({
+          ...lead,
+          whatsappDigits: mobileDigits(lead.phone, lead.country),
+        }),
         companyName: lead.companyName,
         location: [lead.city, lead.country].filter(Boolean).join(", "),
         leadStatus: lead.status,
@@ -126,15 +137,17 @@ export default async function RepliesPage({ searchParams }: PageProps) {
       { companyName: lead.companyName, city: lead.city, needSignals: lead.needSignals },
       pitch,
     );
+    const digits =
+      picked.kind === "mobile"
+        ? picked.digits
+        : (whatsappDigits(lead.phone, lead.country) ?? null);
     return {
       leadId: lead._id.toString(),
+      sampleUrl: newSampleLink({ ...lead, whatsappDigits: digits }),
       companyName: lead.companyName,
       location: [lead.city, lead.country].filter(Boolean).join(", "),
       phone: lead.phone ?? "",
-      digits:
-        picked.kind === "mobile"
-          ? picked.digits
-          : (whatsappDigits(lead.phone, lead.country) ?? null),
+      digits,
       stage: outreach.stage,
       messagedAt: outreach.messagedAt?.toISOString() ?? null,
       respondedAt: outreach.respondedAt?.toISOString() ?? null,
@@ -170,6 +183,14 @@ export default async function RepliesPage({ searchParams }: PageProps) {
             said, and a suggested answer you can edit and send.
           </p>
         </div>
+        <a
+          className="button-secondary"
+          href={STUDIO_SAMPLES_URL}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Open Samples in Studio ↗
+        </a>
       </div>
 
       {whatsappItems.length ? (

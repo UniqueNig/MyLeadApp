@@ -17,6 +17,8 @@ import {
 } from "@/lib/whatsapp/outreach";
 
 export type WhatsappReplyItem = {
+  /** Opens the portfolio Studio's sample builder, prefilled for this business. */
+  sampleUrl: string;
   leadId: string;
   companyName: string;
   location: string;
@@ -211,6 +213,14 @@ function WhatsappReplyCard({ item }: { item: WhatsappReplyItem }) {
         >
           Use “share the sample” message
         </button>
+        <a
+          className="button-quiet"
+          href={item.sampleUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Make a sample ↗
+        </a>
         {stage !== "agreed" ? (
           <button
             className="button-quiet"
