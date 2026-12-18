@@ -85,7 +85,7 @@ export default async function ApprovalQueuePage() {
     sentAt: { $gte: day.start, $lt: day.end },
   });
   const dailyLimit = settings
-    ? dailyWarmupLimit(now, sendingState?.firstSentAt, settings.dailyCap)
+    ? dailyWarmupLimit(now, sendingState, settings.dailyCap)
     : 0;
   const automationState = await DailyAutomationState.findOne({ key: "daily" }).lean();
   const lastAutomation = automationState?.lastRunAt

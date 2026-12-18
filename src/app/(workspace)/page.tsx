@@ -133,7 +133,7 @@ export default async function OverviewPage() {
   const sentToday = await SentEmail.countDocuments({
     sentAt: { $gte: day.start, $lt: day.end },
   });
-  const dailyCap = dailyWarmupLimit(now, state?.firstSentAt, settings?.dailyCap ?? 20);
+  const dailyCap = dailyWarmupLimit(now, state, settings?.dailyCap ?? 20);
   const sendCapPercent = dailyCap
     ? Math.min(100, Math.round((sentToday / dailyCap) * 100))
     : 0;

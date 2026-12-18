@@ -48,7 +48,8 @@ Emails are sent as simple HTML cards with a plain-text copy, an unsubscribe link
 - Every address gets format, mail-route, and disposable-domain checks before drafting. These checks cannot prove the mailbox exists.
 - Suppressed emails and domains are blocked at draft, approval, and send time.
 - Sending pauses by itself after a spam complaint, after 3 bounces while fewer than 25 emails have been sent, or when bounces exceed 4% of the last 100 sends. Resume it in Settings once the cause is fixed.
-- New accounts warm up at 10, 20, 35, then 50 emails a day, up to the daily cap (max 100, the Resend free limit).
+- New accounts warm up at 10, 20, 35, then 50 emails a day before the daily cap in Settings applies. Each step lasts 7 days, or only 4 when that step went well: at least two full days of emails sent, under 2% bounced, and no spam complaints.
+- Keep the daily cap at 90 or below. The Resend free plan allows 100 emails a day, and reply alerts and the morning summary count toward it.
 
 ## Sample homepages (Studio)
 

@@ -83,15 +83,40 @@ export function isWithinSendWindow(
   );
 }
 
+/** Daily limits while a new sender warms up; after the last step, the Settings cap applies. */
+export const WARMUP_STEPS = [10, 20, 35, 50] as const;
+/** The slowest pace: one step every this many days, whatever the results. */
+export const WARMUP_SLOW_STEP_DAYS = 7;
+const DAY_MS = 86_400_000;
+
+/** The step the plain 7-day schedule has reached. */
+export function scheduledWarmupLevel(now: Date, firstSentAt: Date) {
+  const days = Math.floor((now.getTime() - firstSentAt.getTime()) / DAY_MS);
+  return Math.min(WARMUP_STEPS.length, Math.max(0, Math.floor(days / WARMUP_SLOW_STEP_DAYS)));
+}
+
+/**
+ * The current warm-up step: the later of the 7-day schedule and any step earned
+ * early by healthy sending (see lib/sending/warmup.ts).
+ */
+export function currentWarmupLevel(
+  now: Date,
+  state: { firstSentAt?: Date; warmupLevel?: number } | null | undefined,
+) {
+  if (!state?.firstSentAt) return 0;
+  return Math.min(
+    WARMUP_STEPS.length,
+    Math.max(state.warmupLevel ?? 0, scheduledWarmupLevel(now, state.firstSentAt)),
+  );
+}
+
 export function dailyWarmupLimit(
   now: Date,
-  firstSentAt: Date | undefined,
+  state: { firstSentAt?: Date; warmupLevel?: number } | null | undefined,
   configuredCap: number,
 ) {
-  if (!firstSentAt) return Math.min(configuredCap, 10);
-  const days = Math.floor((now.getTime() - firstSentAt.getTime()) / 86_400_000);
-  const rampLimit =
-    days < 7 ? 10 : days < 14 ? 20 : days < 21 ? 35 : days < 28 ? 50 : configuredCap;
+  const level = currentWarmupLevel(now, state);
+  const rampLimit = level < WARMUP_STEPS.length ? WARMUP_STEPS[level] : configuredCap;
   return Math.min(configuredCap, rampLimit);
 }
 

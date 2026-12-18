@@ -10,6 +10,9 @@ export interface SendingStateDocument extends mongoose.Document {
   complaintReviewedAt?: Date;
   bounceRateReviewedAt?: Date;
   firstSentAt?: Date;
+  /** Warm-up step earned early by healthy sending. */
+  warmupLevel?: number;
+  warmupLevelSince?: Date;
   lastSentAt?: Date;
   nextSendAt?: Date;
   lockId?: string;
@@ -37,6 +40,8 @@ const SendingStateSchema = new mongoose.Schema<SendingStateDocument>(
     complaintReviewedAt: { type: Date },
     bounceRateReviewedAt: { type: Date },
     firstSentAt: { type: Date },
+    warmupLevel: { type: Number, min: 0, max: 4 },
+    warmupLevelSince: { type: Date },
     lastSentAt: { type: Date },
     nextSendAt: { type: Date },
     lockId: { type: String },

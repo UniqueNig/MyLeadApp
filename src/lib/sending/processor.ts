@@ -18,6 +18,7 @@ import {
   nextWindowStart,
 } from "@/lib/sending/time";
 import { recipientTimeZone } from "@/lib/sending/recipient-time";
+import { advanceWarmup } from "@/lib/sending/warmup";
 import { EmailDraft } from "@/models/EmailDraft";
 import { Lead } from "@/models/Lead";
 import { SendingState } from "@/models/SendingState";
@@ -352,7 +353,8 @@ export async function runSendingAutomation(baseUrl: string): Promise<SendingResu
     const sentToday = await SentEmail.countDocuments({
       sentAt: { $gte: day.start, $lt: day.end },
     });
-    const cap = dailyWarmupLimit(now, claimed.firstSentAt, settings.dailyCap);
+    const warmup = await advanceWarmup(claimed, now);
+    const cap = dailyWarmupLimit(now, warmup, settings.dailyCap);
     if (sentToday >= cap) return { status: "idle", reason: "daily_cap" };
 
     const staleSendingAt = new Date(now.getTime() - LOCK_MS);
