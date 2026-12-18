@@ -9,6 +9,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { connectToDatabase } from "@/lib/db";
 import { whatsappFilter } from "@/lib/leads/channel";
 import { whatsappDigits } from "@/lib/leads/contact-links";
+import { newSampleLink } from "@/lib/samples/studio-link";
 import { pickWhatsappNumber } from "@/lib/whatsapp/mobile";
 import { PAGE_SIZES, pageWindow, parsePage } from "@/lib/pagination";
 import { localDayRange } from "@/lib/sending/time";
@@ -104,6 +105,7 @@ export default async function WhatsappPage({ searchParams }: PageProps) {
       : undefined;
     items.push({
       _id: lead._id.toString(),
+      sampleUrl: newSampleLink({ ...lead, whatsappDigits: digits }),
       companyName: lead.companyName,
       city: lead.city ?? "",
       niche: lead.niche ?? "",

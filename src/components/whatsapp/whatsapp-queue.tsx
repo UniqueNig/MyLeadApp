@@ -12,6 +12,8 @@ import {
 } from "@/lib/whatsapp/outreach";
 
 export type WhatsappQueueItem = {
+  /** Opens the portfolio Studio sample builder, prefilled for this business. */
+  sampleUrl: string;
   _id: string;
   companyName: string;
   city: string;
@@ -288,6 +290,14 @@ function QueueCard({ item, mode }: { item: WhatsappQueueItem; mode: Mode }) {
                 : "Add their email and permission →"}
             </Link>
           ) : null}
+          <a
+            className="button-quiet"
+            href={item.sampleUrl}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Make a sample ↗
+          </a>
           {stage ? (
             <button
               className="button-quiet whatsapp-undo"
