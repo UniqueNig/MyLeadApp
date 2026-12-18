@@ -14,9 +14,32 @@ function expectedRequestOrigin(request: NextRequest) {
   return request.nextUrl.origin;
 }
 
+/**
+ * The origin the browser used to reach this server. The app can be served on
+ * more than one address (for example myleadapp.onrender.com and a custom
+ * domain), so a request is same-origin when it matches the host it was sent to.
+ */
+function servedOrigin(request: NextRequest) {
+  const host = (
+    request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? ""
+  )
+    .split(",")[0]
+    .trim();
+  if (!host) return undefined;
+  const proto =
+    request.headers.get("x-forwarded-proto")?.split(",")[0].trim() ||
+    request.nextUrl.protocol.replace(":", "");
+  try {
+    return new URL(`${proto}://${host}`).origin;
+  } catch {
+    return undefined;
+  }
+}
+
 function hasSameOrigin(request: NextRequest, origin: string) {
   try {
-    return new URL(origin).origin === expectedRequestOrigin(request);
+    const actual = new URL(origin).origin;
+    return actual === expectedRequestOrigin(request) || actual === servedOrigin(request);
   } catch {
     return false;
   }
