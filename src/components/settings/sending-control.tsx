@@ -27,6 +27,21 @@ const configurationLabels: Record<string, string> = {
   senderProfile: "complete sender profile and postal address",
 };
 
+async function fetchSendingStatus(): Promise<
+  { status: StatusResponse; error?: undefined } | { status?: undefined; error: string }
+> {
+  try {
+    const response = await fetch("/api/sending/state", { cache: "no-store" });
+    const result = (await response.json()) as StatusResponse;
+    if (!response.ok) return { error: result.error || "Sending status is unavailable." };
+    return { status: result };
+  } catch (reason) {
+    return {
+      error: reason instanceof Error ? reason.message : "Sending status is unavailable.",
+    };
+  }
+}
+
 export function SendingControl() {
   const router = useRouter();
   const { confirm, dialog: confirmationDialog } = useConfirmationDialog();
@@ -34,21 +49,23 @@ export function SendingControl() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  function show(result: Awaited<ReturnType<typeof fetchSendingStatus>>) {
+    if (result.status) setStatus(result.status);
+    else setError(result.error);
+  }
+
   async function refresh() {
-    try {
-      const response = await fetch("/api/sending/state", { cache: "no-store" });
-      const result = (await response.json()) as StatusResponse;
-      if (!response.ok) throw new Error(result.error || "Sending status is unavailable.");
-      setStatus(result);
-    } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : "Sending status is unavailable.",
-      );
-    }
+    show(await fetchSendingStatus());
   }
 
   useEffect(() => {
-    void refresh();
+    let active = true;
+    void fetchSendingStatus().then((result) => {
+      if (active) show(result);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   async function updatePaused(paused: boolean) {

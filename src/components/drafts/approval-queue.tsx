@@ -403,7 +403,6 @@ export function ApprovalQueue({
                 reason: "",
               };
               const dirty = isDirty(item, copy);
-              const busyForItem = busy.startsWith(`${draft._id}:`);
               const signals = lead.needSignals.filter(
                 (signal) => signal.value && signal.evidence,
               );

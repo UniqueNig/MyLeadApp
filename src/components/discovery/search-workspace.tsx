@@ -381,7 +381,7 @@ export function SearchWorkspace({
     }
   }
 
-  function useProfile(profile: SearchProfileDTO) {
+  function applyProfile(profile: SearchProfileDTO) {
     const nextNiche = profile.nicheIds[profile.nextNicheIndex % profile.nicheIds.length];
     const selectedNiche = activeNiches.some((niche) => niche._id === nextNiche)
       ? nextNiche
@@ -656,7 +656,7 @@ export function SearchWorkspace({
                       const profile = profiles.find(
                         (item) => item._id === event.target.value,
                       );
-                      if (profile) useProfile(profile);
+                      if (profile) applyProfile(profile);
                       else setProfileId("");
                     }}
                   >
@@ -689,8 +689,8 @@ export function SearchWorkspace({
                 </span>
                 {summary.updated ? (
                   <span>
-                    {summary.updated} existing lead{summary.updated === 1 ? "" : "s"} updated
-                    with newly found public details.
+                    {summary.updated} existing lead{summary.updated === 1 ? "" : "s"}{" "}
+                    updated with newly found public details.
                   </span>
                 ) : null}
                 {summary.duplicates ? (
@@ -792,7 +792,7 @@ export function SearchWorkspace({
                       <button
                         className="button-quiet"
                         type="button"
-                        onClick={() => useProfile(profile)}
+                        onClick={() => applyProfile(profile)}
                       >
                         Use
                       </button>

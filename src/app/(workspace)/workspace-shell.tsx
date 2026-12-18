@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 
 type IconName =
   | "overview"
@@ -124,24 +124,35 @@ function isNavItemActive(pathname: string, href: string) {
     : pathname === href || pathname.startsWith(`${href}/`);
 }
 
+const THEME_EVENT = "fieldnote-theme-change";
+
+function applyTheme(dark: boolean) {
+  document.documentElement.classList.toggle("dark", dark);
+  document.documentElement.classList.toggle("light", !dark);
+  window.dispatchEvent(new Event(THEME_EVENT));
+}
+
+// The <html> class is the source of truth; React subscribes to it.
+function subscribeToTheme(onChange: () => void) {
+  window.addEventListener(THEME_EVENT, onChange);
+  return () => window.removeEventListener(THEME_EVENT, onChange);
+}
+const readTheme = () => document.documentElement.classList.contains("dark");
+const serverTheme = () => false;
+
 function ThemeToggle() {
-  const [isDark, setIsDark] = useState(false);
+  const isDark = useSyncExternalStore(subscribeToTheme, readTheme, serverTheme);
 
   useEffect(() => {
     const savedTheme = window.localStorage.getItem("fieldnote-theme");
     const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    const useDark = savedTheme ? savedTheme === "dark" : prefersDark;
-    document.documentElement.classList.toggle("dark", useDark);
-    document.documentElement.classList.toggle("light", !useDark);
-    setIsDark(useDark);
+    applyTheme(savedTheme ? savedTheme === "dark" : prefersDark);
   }, []);
 
   function toggleTheme() {
     const nextTheme = isDark ? "light" : "dark";
-    document.documentElement.classList.toggle("dark", nextTheme === "dark");
-    document.documentElement.classList.toggle("light", nextTheme === "light");
     window.localStorage.setItem("fieldnote-theme", nextTheme);
-    setIsDark(nextTheme === "dark");
+    applyTheme(nextTheme === "dark");
   }
 
   return (
