@@ -1,8 +1,8 @@
-// Fieldnote forwarder on Cloudflare Workers.
+// Fieldnote forwarder on Cloudflare Pages (myfieldnote.pages.dev).
 //
 // Some networks (Airtel Nigeria, for example) can't reach the addresses that
 // myleadapp.onrender.com resolves to. Cloudflare's addresses work there, so
-// this Worker serves the app on a workers.dev address and fetches every
+// this forwarder serves the app on a pages.dev address and fetches every
 // request from Render on Cloudflare's network.
 
 const UPSTREAM = "https://myleadapp.onrender.com";

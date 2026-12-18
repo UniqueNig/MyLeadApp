@@ -1,4 +1,4 @@
-name = "fieldnote"
-main = "src/index.js"
+# Cloudflare Pages project. site/_worker.js handles every request (advanced mode).
+name = "myfieldnote"
+pages_build_output_dir = "site"
 compatibility_date = "2026-12-01"
-workers_dev = true
