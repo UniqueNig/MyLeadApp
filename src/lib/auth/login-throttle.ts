@@ -62,7 +62,8 @@ export async function recordFailedLogin() {
         },
       },
     ],
-    { upsert: true },
+    // Mongoose 9 rejects update pipelines unless they are allowed explicitly.
+    { upsert: true, updatePipeline: true },
   );
 }
 

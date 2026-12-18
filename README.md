@@ -4,7 +4,7 @@ A private outreach workspace for one freelance developer. Fieldnote finds small 
 
 It runs on free services only: Render (hosting), MongoDB Atlas M0 (database), Resend free plan (email), OpenStreetMap (business search), and UptimeRobot (keeps the server awake).
 
-Live app: `https://myleadapp.onrender.com`. Sample homepages for prospects are built in the separate Studio app (see [Sample homepages](#sample-homepages-studio)).
+Live app: `https://myleadapp.onrender.com`, also at `https://fieldnote.fanfi-ng.workers.dev` for networks that can't reach Render (see [Airtel and other blocked networks](#airtel-and-other-blocked-networks)). Sample homepages for prospects are built in the separate Studio app (see [Sample homepages](#sample-homepages-studio)).
 
 ## How it works
 
@@ -128,6 +128,13 @@ Render's free instance sleeps after 15 minutes without traffic, which would also
 5. Copy the webhook signing secret into `RESEND_WEBHOOK_SECRET`.
 
 Resend's free plan allows 3,000 emails a month and 100 a day. If you don't own a domain, leave sending unset: Fieldnote still finds leads, writes drafts, and fills the WhatsApp list.
+
+### Airtel and other blocked networks
+
+Some networks, including Airtel Nigeria, cannot reach the addresses that `*.onrender.com` and `*.vercel.app` names point to, so those links time out. Other Render and Vercel addresses work, and so does Cloudflare.
+
+- **Fieldnote:** `cloudflare/fieldnote-proxy` is a free Cloudflare Worker that serves the app at `https://fieldnote.fanfi-ng.workers.dev` and fetches each request from Render. To change and redeploy it, run `npx wrangler@4 deploy` from that folder (signed in with `npx wrangler@4 login`). The free Workers plan allows 100,000 requests a day.
+- **Custom domains:** point them with an A record, not a CNAME to `*.onrender.com`. Use `216.24.57.1` for Render and `216.198.79.1` for Vercel.
 
 ### GitHub Actions (backup only)
 
