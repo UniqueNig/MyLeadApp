@@ -37,6 +37,9 @@ type StoredWhatsappOutreach = {
   followUpDueAt?: Date;
   followedUpAt?: Date;
   respondedAt?: Date;
+  messageText?: string;
+  followUpText?: string;
+  replyText?: string;
 };
 
 const WhatsappOutreachSchema = new mongoose.Schema<StoredWhatsappOutreach>(
@@ -47,6 +50,9 @@ const WhatsappOutreachSchema = new mongoose.Schema<StoredWhatsappOutreach>(
     followUpDueAt: { type: Date },
     followedUpAt: { type: Date },
     respondedAt: { type: Date },
+    messageText: { type: String, trim: true, maxlength: 2000 },
+    followUpText: { type: String, trim: true, maxlength: 2000 },
+    replyText: { type: String, trim: true, maxlength: 2000 },
   },
   { _id: false },
 );

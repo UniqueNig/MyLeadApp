@@ -51,6 +51,9 @@ export type WhatsappOutreachRecord = {
   followUpDueAt?: Date | string;
   followedUpAt?: Date | string;
   respondedAt?: Date | string;
+  messageText?: string;
+  followUpText?: string;
+  replyText?: string;
 };
 
 type MessageLead = {

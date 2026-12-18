@@ -199,3 +199,47 @@ export function gmailComposeLink(to: string, subject: string, body: string) {
   const params = new URLSearchParams({ view: "cm", fs: "1", to, su: reSubject, body });
   return `https://mail.google.com/mail/?${params.toString()}`;
 }
+
+export const SAMPLE_LINK_PLACEHOLDER = "[paste your sample link]";
+
+const CHASING = /\b(where|waiting|any update|still|yet)\b/i;
+
+/** Short, chat-style answer for a WhatsApp reply. No email signature. */
+export function suggestWhatsappReply(input: {
+  replyText: string;
+  companyName: string;
+  finding: Finding;
+}) {
+  const reply = input.replyText.trim();
+  if (!reply) return "";
+  const kind = classifyReply(reply);
+  if (kind === "negative") {
+    return `No problem at all, thanks for letting me know. Wishing ${input.companyName} all the best!`;
+  }
+  if (CHASING.test(reply.slice(0, 200))) {
+    return [
+      `So sorry for the delay! Here's ${input.finding.offer} I made for ${input.companyName}:`,
+      SAMPLE_LINK_PLACEHOLDER,
+      "Let me know what you think. I'm happy to adjust anything.",
+    ].join("\n\n");
+  }
+  if (kind === "positive") {
+    return [
+      `Great, thank you! I'll put together ${input.finding.offer} for ${input.companyName} and send you the link here within 24 hours.`,
+      "Is there anything you'd especially like me to include?",
+    ].join("\n\n");
+  }
+  return [
+    "Thanks for your message! Happy to help.",
+    `In short, I'd suggest ${input.finding.idea}. I can make ${input.finding.offer} for you to look at first. It's free, with no obligation. Should I go ahead?`,
+  ].join("\n\n");
+}
+
+/** Message for sending the finished sample. */
+export function shareSampleMessage(companyName: string, finding: Finding) {
+  return [
+    `Hello ${companyName} team, here's ${finding.offer} I made for you:`,
+    SAMPLE_LINK_PLACEHOLDER,
+    "It's free to look at, with no obligation. Let me know what you think, and I'm happy to adjust anything.",
+  ].join("\n\n");
+}

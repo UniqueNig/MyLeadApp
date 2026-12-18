@@ -46,7 +46,8 @@ const MOVES_CARD: Action[] = [
 const DONE_TEXT: Partial<Record<Action, string>> = {
   messaged: "Marked as sent. It moves to “Waiting for a reply”.",
   followed_up: "Follow-up recorded. No more messages will be suggested.",
-  replied: "Reply recorded.",
+  replied:
+    "Reply recorded. Paste their message on the Replies page to get a suggested answer.",
   agreed: "Great, they agreed. Add their email and permission on the lead.",
   declined: "Marked as not interested. It won’t be suggested again.",
   no_response: "Closed with no reply.",
@@ -79,7 +80,12 @@ function QueueCard({ item, mode }: { item: WhatsappQueueItem; mode: Mode }) {
       const response = await fetch(`/api/leads/${item._id}/whatsapp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
+        // Keep the exact text sent, so the Replies page can show it later.
+        body: JSON.stringify(
+          ["opened", "messaged", "followed_up"].includes(action)
+            ? { action, text: text.slice(0, 2000) }
+            : { action },
+        ),
       });
       const result = (await response.json()) as { error?: string };
       if (!response.ok) {

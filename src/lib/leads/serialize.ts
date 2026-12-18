@@ -36,6 +36,9 @@ export type LeadDTO = {
     followUpDueAt?: string;
     followedUpAt?: string;
     respondedAt?: string;
+    messageText?: string;
+    followUpText?: string;
+    replyText?: string;
   };
   needSignals: { key: string; value: boolean; evidence?: string }[];
   websiteSnapshot?: string;
@@ -88,6 +91,9 @@ export function serializeLead(lead: LeadDocument): LeadDTO {
           followUpDueAt: lead.whatsappOutreach.followUpDueAt?.toISOString(),
           followedUpAt: lead.whatsappOutreach.followedUpAt?.toISOString(),
           respondedAt: lead.whatsappOutreach.respondedAt?.toISOString(),
+          messageText: lead.whatsappOutreach.messageText,
+          followUpText: lead.whatsappOutreach.followUpText,
+          replyText: lead.whatsappOutreach.replyText,
         }
       : undefined,
     needSignals: lead.needSignals.map((signal) => ({

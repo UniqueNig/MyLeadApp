@@ -12,7 +12,17 @@ import {
 } from "@/lib/whatsapp/outreach";
 import { Lead } from "@/models/Lead";
 
-const actionSchema = z.object({ action: z.enum([...WHATSAPP_STAGES, "reset"]) }).strict();
+const actionSchema = z
+  .object({
+    action: z.enum([...WHATSAPP_STAGES, "reset", "save_reply"]),
+    /** The message the owner sent (opener or follow-up), kept for the Replies page. */
+    text: z.string().trim().max(2000).optional(),
+    /** Their reply, pasted by the owner (WhatsApp can't be read automatically). */
+    replyText: z.string().trim().max(2000).optional(),
+  })
+  .strict();
+
+const IN_CONVERSATION: WhatsappStage[] = ["messaged", "followed_up", "replied", "agreed"];
 
 // Which stages each action may follow. `undefined` means "not contacted yet".
 const ALLOWED_FROM: Record<WhatsappStage, (WhatsappStage | undefined)[]> = {
@@ -22,7 +32,7 @@ const ALLOWED_FROM: Record<WhatsappStage, (WhatsappStage | undefined)[]> = {
   followed_up: ["messaged"],
   replied: ["messaged", "followed_up"],
   agreed: ["messaged", "followed_up", "replied"],
-  declined: ["messaged", "followed_up", "replied"],
+  declined: ["messaged", "followed_up", "replied", "agreed"],
   no_response: ["messaged", "followed_up"],
 };
 
@@ -57,7 +67,22 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const current = lead.whatsappOutreach?.stage;
     const now = new Date();
 
-    if (action === "reset") {
+    if (action === "save_reply") {
+      const outreach = lead.whatsappOutreach;
+      if (!outreach || !IN_CONVERSATION.includes(outreach.stage)) {
+        return NextResponse.json(
+          { error: "Mark this business as messaged before adding their reply." },
+          { status: 409 },
+        );
+      }
+      outreach.replyText = parsed.data.replyText ?? "";
+      if (outreach.stage === "messaged" || outreach.stage === "followed_up") {
+        outreach.stage = "replied";
+        outreach.respondedAt ??= now;
+        outreach.followUpDueAt = undefined;
+      }
+      lead.markModified("whatsappOutreach");
+    } else if (action === "reset") {
       lead.whatsappOutreach = undefined;
     } else {
       // A repeated click on the same step is harmless; keep the first record.
@@ -77,7 +102,15 @@ export async function POST(request: NextRequest, context: RouteContext) {
         followUpDueAt: lead.whatsappOutreach?.followUpDueAt,
         followedUpAt: lead.whatsappOutreach?.followedUpAt,
         respondedAt: lead.whatsappOutreach?.respondedAt,
+        messageText: lead.whatsappOutreach?.messageText,
+        followUpText: lead.whatsappOutreach?.followUpText,
+        replyText: lead.whatsappOutreach?.replyText,
       };
+      const text = parsed.data.text;
+      if (text && (action === "opened" || action === "messaged"))
+        record.messageText = text;
+      if (text && action === "followed_up") record.followUpText = text;
+      if (parsed.data.replyText !== undefined) record.replyText = parsed.data.replyText;
       if (action === "opened") record.openedAt = now;
       if (action === "messaged") {
         record.messagedAt = now;

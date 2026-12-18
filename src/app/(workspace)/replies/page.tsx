@@ -2,11 +2,18 @@ import Link from "next/link";
 import { connection } from "next/server";
 
 import { RepliesList, type ReplyItem } from "@/components/replies/replies-list";
+import {
+  WhatsappReplies,
+  type WhatsappReplyItem,
+} from "@/components/replies/whatsapp-replies";
 import { Pagination } from "@/components/ui/pagination";
 import { connectToDatabase } from "@/lib/db";
 import { leadFinding } from "@/lib/drafts/findings";
+import { whatsappDigits } from "@/lib/leads/contact-links";
 import { PAGE_SIZES, pageWindow, parsePage } from "@/lib/pagination";
 import { classifyReply, suggestReply } from "@/lib/replies/suggest";
+import { pickWhatsappNumber } from "@/lib/whatsapp/mobile";
+import { whatsappOpener } from "@/lib/whatsapp/outreach";
 import { EmailDraft } from "@/models/EmailDraft";
 import { Lead } from "@/models/Lead";
 import { Niche } from "@/models/Niche";
@@ -14,6 +21,8 @@ import { SentEmail } from "@/models/SentEmail";
 import { WorkspaceSettings } from "@/models/WorkspaceSettings";
 
 export const metadata = { title: "Replies" };
+
+const MAX_WHATSAPP_REPLIES = 50;
 
 type PageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -93,6 +102,61 @@ export default async function RepliesPage({ searchParams }: PageProps) {
     ];
   });
 
+  // WhatsApp conversations: businesses marked as replied or agreed, or with a
+  // pasted reply. WhatsApp can't be read automatically, so the owner pastes it.
+  const whatsappLeads = await Lead.find({
+    $or: [
+      { "whatsappOutreach.stage": { $in: ["replied", "agreed"] } },
+      { "whatsappOutreach.replyText": { $exists: true, $nin: [null, ""] } },
+    ],
+    "whatsappOutreach.stage": { $nin: ["declined", "no_response", "not_on_whatsapp"] },
+  })
+    .sort({ "whatsappOutreach.respondedAt": -1, _id: -1 })
+    .limit(MAX_WHATSAPP_REPLIES);
+  const fullSender = await WorkspaceSettings.findOne({ key: "owner" })
+    .select("senderName senderRole portfolioUrl sampleProjects")
+    .lean();
+  const whatsappItems: WhatsappReplyItem[] = whatsappLeads.map((lead) => {
+    const outreach = lead.whatsappOutreach!;
+    const pitch = lead.niche
+      ? pitchByNiche.get(lead.niche.toLocaleLowerCase("en"))
+      : undefined;
+    const picked = pickWhatsappNumber(lead.phone, lead.country);
+    const finding = leadFinding(
+      { companyName: lead.companyName, city: lead.city, needSignals: lead.needSignals },
+      pitch,
+    );
+    return {
+      leadId: lead._id.toString(),
+      companyName: lead.companyName,
+      location: [lead.city, lead.country].filter(Boolean).join(", "),
+      phone: lead.phone ?? "",
+      digits:
+        picked.kind === "mobile"
+          ? picked.digits
+          : (whatsappDigits(lead.phone, lead.country) ?? null),
+      stage: outreach.stage,
+      messagedAt: outreach.messagedAt?.toISOString() ?? null,
+      respondedAt: outreach.respondedAt?.toISOString() ?? null,
+      sentText:
+        outreach.messageText ??
+        whatsappOpener(
+          lead,
+          {
+            senderName: fullSender?.senderName ?? "",
+            senderRole: fullSender?.senderRole ?? "",
+            portfolioUrl: fullSender?.portfolioUrl,
+            sampleProjects: fullSender?.sampleProjects,
+          },
+          pitch,
+        ),
+      sentTextIsExact: Boolean(outreach.messageText),
+      followUpText: outreach.followUpText ?? "",
+      replyText: outreach.replyText ?? "",
+      finding,
+    };
+  });
+
   return (
     <div className="page-stack replies-page">
       <div className="page-heading">
@@ -102,26 +166,47 @@ export default async function RepliesPage({ searchParams }: PageProps) {
             Replies<span className="heading-period">.</span>
           </h1>
           <p>
-            Everyone who answered your emails: what you sent, what they said, and a
-            suggested answer you can edit and send from your own email.
+            Everyone who answered you, by email or WhatsApp: what you sent, what they
+            said, and a suggested answer you can edit and send.
           </p>
         </div>
       </div>
 
+      {whatsappItems.length ? (
+        <section className="replies-section">
+          <div className="whatsapp-section-heading">
+            <h2>
+              WhatsApp <span>{whatsappItems.length}</span>
+            </h2>
+            <p>
+              Paste their reply from WhatsApp to get a suggested answer. Businesses appear
+              here when you click “They replied” on the WhatsApp page.
+            </p>
+          </div>
+          <WhatsappReplies items={whatsappItems} />
+        </section>
+      ) : null}
+
       {items.length ? (
-        <>
+        <section className="replies-section">
+          <div className="whatsapp-section-heading">
+            <h2>
+              Email <span>{total}</span>
+            </h2>
+            <p>Detected automatically when a business replies to your email.</p>
+          </div>
           <RepliesList items={items} />
           <Pagination basePath="/replies" pager={pager} noun="replies" />
-        </>
-      ) : (
+        </section>
+      ) : whatsappItems.length ? null : (
         <section className="leads-empty-state">
           <p className="eyebrow">NO REPLIES YET</p>
           <h2>Replies will appear here</h2>
           <p>
             When a business answers one of your emails, it shows up here with your
-            original email and a suggested answer. You’ll also get an alert in your inbox.
-            Meanwhile, keep approving drafts in the{" "}
-            <Link href="/queue">Approval queue</Link>.
+            original email and a suggested answer, and you get an alert in your inbox. For
+            WhatsApp, click “They replied” on the WhatsApp page. Meanwhile, keep approving
+            drafts in the <Link href="/queue">Approval queue</Link>.
           </p>
         </section>
       )}

@@ -5230,3 +5230,18 @@ html.dark .automation-result-waiting {
   flex-wrap: wrap;
   gap: 6px;
 }
+
+.replies-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.reply-kind-whatsapp {
+  border-color: #25d366;
+  background: rgba(37, 211, 102, 0.12);
+  color: #1c9c4d;
+}
+.reply-actions a[aria-disabled="true"] {
+  pointer-events: none;
+  opacity: 0.5;
+}

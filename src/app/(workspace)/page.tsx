@@ -43,7 +43,13 @@ export default async function OverviewPage() {
   await connectToDatabase();
   const [approvedCount, repliesWaiting, state, settings] = await Promise.all([
     EmailDraft.countDocuments({ status: { $in: ["approved", "scheduled"] } }),
-    Lead.countDocuments({ status: { $in: ["replied", "interested", "meeting_booked"] } }),
+    // Email conversations, plus WhatsApp replies (those leads keep their status).
+    Lead.countDocuments({
+      $or: [
+        { status: { $in: ["replied", "interested", "meeting_booked"] } },
+        { "whatsappOutreach.stage": { $in: ["replied", "agreed"] } },
+      ],
+    }),
     SendingState.findOne({ key: "owner" }).lean(),
     WorkspaceSettings.findOne({ key: "owner" }).lean(),
   ]);
