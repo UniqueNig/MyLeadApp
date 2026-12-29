@@ -3485,6 +3485,71 @@ html.dark .automation-result-waiting {
   font-size: 10px;
   line-height: 1.6;
 }
+.approval-about {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.approval-about > .eyebrow {
+  margin: 0;
+}
+.approval-about > div {
+  display: grid;
+  gap: 4px;
+}
+.approval-about > div > span,
+.approval-about summary {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 600;
+}
+.approval-about summary {
+  cursor: pointer;
+}
+.approval-about p,
+.approval-about li {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.approval-about ul {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.approval-quotes li {
+  font-style: italic;
+}
+.approval-has strong {
+  margin-right: 4px;
+}
+.approval-homepage {
+  max-height: 180px;
+  margin-top: 6px !important;
+  overflow: auto;
+  color: var(--muted) !important;
+  white-space: pre-line;
+}
+.approval-about-note {
+  color: var(--muted) !important;
+  font-size: 9px !important;
+}
+.approval-conflict {
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--danger-soft);
+  color: var(--danger) !important;
+}
+.approval-used {
+  color: var(--accent);
+  font-style: normal;
+  text-transform: none;
+}
 .approval-email-details {
   display: grid;
   gap: 12px;

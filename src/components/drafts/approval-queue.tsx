@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import type { EmailDraftDTO } from "@/lib/drafts/serialize";
+import { groupedSiteFeatures, siteConflicts } from "@/lib/drafts/site-conflicts";
 
 type QueueLead = {
   _id: string;
@@ -14,6 +15,13 @@ type QueueLead = {
   city: string;
   country: string;
   niche: string;
+  address: string;
+  /** Lines quoted from their own website. */
+  siteHighlights: string[];
+  /** What research found on their site, e.g. "Ordering: Links to ubereats". */
+  detectedTools: string[];
+  homepageText: string;
+  researchedAt: string;
   score: number;
   hasPermission: boolean;
   hasPhone: boolean;
@@ -406,6 +414,8 @@ export function ApprovalQueue({
               const signals = lead.needSignals.filter(
                 (signal) => signal.value && signal.evidence,
               );
+              const hasOnSite = groupedSiteFeatures(lead.detectedTools);
+              const conflicts = siteConflicts(copy.body, lead.detectedTools);
 
               return (
                 <article className="approval-card" key={draft._id}>
@@ -452,13 +462,79 @@ export function ApprovalQueue({
                     </div>
                   </div>
 
+                  <div className="approval-about">
+                    <p className="eyebrow">ABOUT THIS BUSINESS</p>
+                    {conflicts.length ? (
+                      <p className="approval-conflict" role="alert">
+                        <strong>Check before approving.</strong> This email mentions{" "}
+                        {conflicts.map((item) => item.feature.toLowerCase()).join(" and ")}
+                        , but their website already seems to have it (
+                        {conflicts.map((item) => item.evidence).join("; ")}).
+                      </p>
+                    ) : null}
+                    {lead.website ? (
+                      <>
+                        <div>
+                          <span>In their own words</span>
+                          {lead.siteHighlights.length ? (
+                            <ul className="approval-quotes">
+                              {lead.siteHighlights.map((line) => (
+                                <li key={line}>“{line}”</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p>Nothing short enough to quote was found on their site.</p>
+                          )}
+                        </div>
+                        <div>
+                          <span>Their site already has</span>
+                          {hasOnSite.length ? (
+                            <ul className="approval-has">
+                              {hasOnSite.map((item) => (
+                                <li key={`${item.feature}:${item.evidence}`}>
+                                  <strong>{item.feature}</strong> {item.evidence}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p>No booking, reservations, ordering, quote form, or login was found.</p>
+                          )}
+                        </div>
+                        {lead.homepageText ? (
+                          <details>
+                            <summary>Read what their homepage says</summary>
+                            <p className="approval-homepage">{lead.homepageText}</p>
+                          </details>
+                        ) : null}
+                        <p className="approval-about-note">
+                          {lead.researchedAt
+                            ? `Researched ${new Date(lead.researchedAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}. `
+                            : ""}
+                          Open their website to be sure before you approve.
+                        </p>
+                      </>
+                    ) : (
+                      <p>
+                        No website on record. All we know is from their map listing:{" "}
+                        {[lead.niche, lead.address, lead.city].filter(Boolean).join(", ") ||
+                          "name and email only"}
+                        .
+                      </p>
+                    )}
+                  </div>
+
                   <div className="approval-evidence">
                     <p className="eyebrow">WHY THIS LEAD</p>
                     {signals.length ? (
                       <ul>
                         {signals.map((signal) => (
                           <li key={`${signal.key}:${signal.evidence}`}>
-                            <strong>{signal.key.replace(/_/g, " ")}</strong>
+                            <strong>
+                              {signal.key.replace(/_/g, " ")}
+                              {signal.key === draft.findingKey ? (
+                                <em className="approval-used"> · used in this email</em>
+                              ) : null}
+                            </strong>
                             <span>{signal.evidence}</span>
                           </li>
                         ))}

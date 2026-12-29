@@ -10,6 +10,7 @@ import { noDraftReasonEntries } from "@/lib/automation/outcomes";
 import { isOutreachAllowed } from "@/lib/compliance/permission";
 import { connectToDatabase } from "@/lib/db";
 import { serializeEmailDraft } from "@/lib/drafts/serialize";
+import { homepageText } from "@/lib/drafts/site-conflicts";
 import { dailyWarmupLimit, localDayRange } from "@/lib/sending/time";
 import { DailyAutomationState } from "@/models/DailyAutomationState";
 import { EmailDraft } from "@/models/EmailDraft";
@@ -59,6 +60,11 @@ export default async function ApprovalQueuePage() {
           city: lead.city ?? "",
           country: lead.country ?? "",
           niche: lead.niche ?? "",
+          address: lead.address ?? "",
+          siteHighlights: lead.siteHighlights ?? [],
+          detectedTools: lead.detectedTools ?? [],
+          homepageText: homepageText(lead.websiteSnapshot),
+          researchedAt: lead.enrichedAt?.toISOString() ?? "",
           score: lead.score,
           hasPermission: isOutreachAllowed(lead, outreachRules?.outreachBasis),
           hasPhone: Boolean(lead.phone),

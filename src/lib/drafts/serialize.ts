@@ -8,6 +8,7 @@ export type EmailDraftDTO = {
   subject: string;
   body: string;
   personalizationNote: string;
+  findingKey: string;
   model: string;
   status: EmailDraftDocument["status"];
   editedByOwner: boolean;
@@ -25,6 +26,7 @@ export function serializeEmailDraft(draft: EmailDraftDocument): EmailDraftDTO {
     subject: draft.subject,
     body: draft.body,
     personalizationNote: draft.personalizationNote,
+    findingKey: draft.findingKey ?? "",
     model: draft.model,
     status: draft.status,
     editedByOwner: draft.editedByOwner,
