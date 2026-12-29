@@ -15,17 +15,18 @@ export type RecheckResult = { ok: true } | { ok: false; reason: string };
 /** Findings that make no claim about what the website lacks. */
 const NO_CLAIM = new Set(["no_website"]);
 
-async function initialVersion(draft: EmailDraftDocument) {
-  if (draft.sequenceStep === 0) return draft.version;
+/** The first email this draft belongs to (itself, or the sent one it follows up). */
+async function initialDraft(draft: EmailDraftDocument) {
+  if (draft.sequenceStep === 0) return { version: draft.version, findingKey: draft.findingKey };
   const initial = await EmailDraft.findOne({
     leadId: draft.leadId,
     sequenceStep: 0,
     status: "sent",
   })
     .sort({ version: -1 })
-    .select("version")
+    .select("version findingKey")
     .lean();
-  return initial?.version ?? 1;
+  return { version: initial?.version ?? 1, findingKey: initial?.findingKey };
 }
 
 export async function recheckDraftFinding(
@@ -35,12 +36,14 @@ export async function recheckDraftFinding(
   if (!lead.website) return { ok: true };
   if (researchIsCurrent(lead)) return { ok: true };
 
-  const version = await initialVersion(draft);
+  const initial = await initialDraft(draft);
+  // Older drafts didn't store their finding; it was chosen by version then.
   const before = leadFinding(
     { companyName: lead.companyName, city: lead.city, needSignals: lead.needSignals },
     undefined,
-    version - 1,
+    initial.version - 1,
   );
+  if (initial.findingKey) before.key = initial.findingKey;
   if (NO_CLAIM.has(before.key)) return { ok: true };
 
   try {
@@ -60,9 +63,10 @@ export async function recheckDraftFinding(
     (signal) => signal.key === before.key && signal.value,
   );
   if (stillTrue) return { ok: true };
+  const claim = initial.findingKey ? "the point this email made" : `“${before.observation}”`;
   return {
     ok: false,
-    reason: `Withdrawn: a fresh check of their website shows “${before.observation}” isn’t true.`.slice(
+    reason: `Withdrawn: a fresh check of their website shows ${claim} isn’t true.`.slice(
       0,
       500,
     ),

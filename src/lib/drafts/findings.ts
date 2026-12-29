@@ -37,8 +37,18 @@ function lowerFirst(text: string) {
 }
 
 /** "the Novacare website" for short names, "your website" for long ones. */
+/** "Bamboo Terrace (Golf Course Hotel)" → "Bamboo Terrace"; "EPIC Inc." → "EPIC". */
+export function spokenName(companyName: string) {
+  const name = companyName
+    .replace(/\s*\([^)]*\)\s*/g, " ")
+    .replace(/[\s,]+(inc|ltd|llc|plc|limited|corp|co|gmbh|pty|s\.?a|lda)\.?$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return name || companyName.trim();
+}
+
 function siteOf(companyName: string) {
-  const name = companyName.trim();
+  const name = spokenName(companyName);
   const bare = name.replace(/^the\s+/i, "");
   return bare && bare.split(/\s+/).length <= 4 ? `the ${bare} website` : "your website";
 }
@@ -86,12 +96,22 @@ function kindOf(niche?: string): Kind {
   return "general";
 }
 
-type Topic = "booking" | "reservations" | "ordering" | "quote" | "donation" | "forms" | "other";
+type Topic =
+  | "booking"
+  | "reservations"
+  | "ordering"
+  | "quote"
+  | "donation"
+  | "volunteer"
+  | "forms"
+  | "other";
 
 function topicOf(text: string): Topic {
   const lower = text.toLocaleLowerCase("en");
   if (/donat|giving|\bgive\b|fundrais/.test(lower)) return "donation";
-  if (/portal|intake|form|registration|sign-?up|check-?in/.test(lower)) return "forms";
+  if (/volunteer/.test(lower)) return "volunteer";
+  if (/quote|estimate|reorder/.test(lower)) return "quote";
+  if (/portal|intake|\bforms?\b|registration|sign-?up|check-?in/.test(lower)) return "forms";
   if (/order|deliver|takeaway|pick\s?up|shop|store/.test(lower)) return "ordering";
   if (/reserv|table/.test(lower)) return "reservations";
   if (/book|appoint|schedul|class|session|consult|enrol/.test(lower)) return "booking";
@@ -181,6 +201,13 @@ const ACTION_IMPACT: Record<Kind, Partial<Record<Topic, string[]>>> = {
     ],
   },
   general: {
+    quote: [
+      "People asking for a quote often contact two or three firms and go with the first clear answer.",
+      "A buyer who can request a quote or reorder at any hour doesn’t have to wait for office hours.",
+    ],
+    volunteer: [
+      "People usually decide to volunteer in a spare moment, and a short online form catches them while they’re keen.",
+    ],
     donation: [
       "People who decide to give often do it there and then on their phone, and the moment can pass.",
     ],
@@ -256,8 +283,8 @@ export function describeFinding(
         key: signal.key,
         observation: pick(
           [
-            `I couldn’t find a website for ${companyName.trim() || "your business"}.`,
-            `I searched for ${companyName.trim() || "your business"} online and couldn’t find a website.`,
+            `I couldn’t find a website for ${spokenName(companyName) || "your business"}.`,
+            `I searched for ${spokenName(companyName) || "your business"} online and couldn’t find a website.`,
           ],
           seed,
           2,

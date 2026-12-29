@@ -17,6 +17,8 @@ export interface EmailDraftDocument extends Omit<mongoose.Document, "model"> {
   subject: string;
   body: string;
   personalizationNote: string;
+  /** Which research finding the email is about (needSignal key), for re-checks. */
+  findingKey?: string;
   model: string;
   status: DraftStatus;
   editedByOwner: boolean;
@@ -41,6 +43,7 @@ const EmailDraftSchema = new mongoose.Schema<EmailDraftDocument>(
     subject: { type: String, trim: true, maxlength: 120, required: true },
     body: { type: String, trim: true, maxlength: 4000, required: true },
     personalizationNote: { type: String, trim: true, maxlength: 500, required: true },
+    findingKey: { type: String, trim: true, maxlength: 80 },
     model: { type: String, trim: true, maxlength: 120, required: true },
     status: { type: String, enum: DRAFT_STATUSES, default: "pending", required: true },
     editedByOwner: { type: Boolean, default: false, required: true },

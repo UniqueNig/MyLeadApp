@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   foundSentence,
   leadFinding,
+  spokenName,
   pick,
   seedFor,
   senderIntro,
@@ -91,7 +92,7 @@ const NO_PRESSURE = [
 /** "Hi Ritual team," / "Hi team at The Glenelg Public House," / "Hi Sam,". */
 function greetingFor(companyName: string, contactName: string | undefined, seed: number) {
   const hello = pick(["Hello", "Hi"], seed, 5);
-  const company = companyName.trim();
+  const company = spokenName(companyName);
   if (contactName?.trim()) return `${hello} ${contactName.trim()},`;
   if (countWords(company) > 5) return `${hello},`;
   return /^the\s/i.test(company) ? `${hello} team at ${company},` : `${hello} ${company} team,`;
@@ -171,8 +172,8 @@ function templateCopy(brief: DraftBrief) {
 
   const subjects = [
     finding.subject,
-    `Quick question for ${brief.companyName}`,
-    `${finding.subject} at ${brief.companyName}`,
+    `Quick question for ${spokenName(brief.companyName)}`,
+    `${finding.subject} at ${spokenName(brief.companyName)}`,
   ].filter((subject) => countWords(subject) < 8);
   return {
     subject: pick(subjects, seed, 10),
@@ -572,7 +573,7 @@ function escapeForRegex(text: string) {
 
 function followUpTemplateCopy(brief: FollowUpDraftBrief) {
   const seed = seedFor(brief.companyName);
-  const company = brief.companyName.trim();
+  const company = spokenName(brief.companyName);
   const greeting = greetingFor(company, brief.contactName, seed);
   const original = brief.initialSubject.replace(/^re:\s*/i, "").trim();
   // "Re: …" must stay under 8 words; drop the "at <business>" ending first.

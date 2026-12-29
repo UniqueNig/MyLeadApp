@@ -33,6 +33,9 @@ export type DraftRuleCode =
   | "same_inbox"
   | "other";
 
+/** Reasons the app gives when it withdraws a draft itself (not the owner). */
+export const SYSTEM_REJECTION = /^(Withdrawn|Replaced with|They asked)/;
+
 export class DraftRuleError extends Error {
   status: number;
   code: DraftRuleCode;
@@ -198,6 +201,15 @@ export async function createInitialDraftForLead(leadId: string, baseUrl: string)
   });
   const version = (lastDraft?.version ?? 0) + 1;
   const pitchAngle = niche.pitchAngles[(version - 1) % niche.pitchAngles.length];
+  // Each time the owner turns a draft down, the next one leads with the next
+  // finding. Drafts the app withdrew itself (a re-check, a rebuild, a removal
+  // request) don't count, so those leads keep their strongest point.
+  const ownerRejections = await EmailDraft.countDocuments({
+    leadId: lead._id,
+    sequenceStep: 0,
+    status: "rejected",
+    rejectionReason: { $not: SYSTEM_REJECTION },
+  });
   const brief = draftBriefFromLead({
     companyName: lead.companyName,
     contactName: lead.contactName,
@@ -211,7 +223,7 @@ export async function createInitialDraftForLead(leadId: string, baseUrl: string)
     sender: settings,
     pitchAngle,
     pitchAngles: niche.pitchAngles,
-    variant: version - 1,
+    variant: ownerRejections,
   });
   const env = getAppEnv();
   const copyCore = await generateEmailDraftCopy(brief, env);
@@ -230,6 +242,7 @@ export async function createInitialDraftForLead(leadId: string, baseUrl: string)
       subject: copy.subject,
       body: copy.body,
       personalizationNote: copy.personalizationNote,
+      findingKey: brief.finding.key,
       model: copy.model,
       status: "pending",
       editedByOwner: false,

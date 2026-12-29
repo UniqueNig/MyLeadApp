@@ -50,7 +50,9 @@ function clean(raw: string) {
 function acceptable(text: string, companyName: string) {
   const words = text.split(/\s+/).length;
   if (words < 3 || words > 14 || text.length < 12 || text.length > 95) return false;
-  if (!/[a-z]{3}/i.test(text) || /[:|]/.test(text) || UNWANTED.test(text)) return false;
+  if (!/[a-z]{3}/i.test(text) || /[:|\uFFFD]/.test(text) || UNWANTED.test(text)) return false;
+  // Shouting runs ("PREMIER PACKAGED OFFICES Work close") read badly quoted.
+  if (/(\b\p{Lu}{3,}\b[\s,.'’]*){3,}/u.test(text)) return false;
   if (GENERIC.test(text.replace(/[.!?]+$/, ""))) return false;
   // Cut-off sentences ("House No.") and unbalanced brackets read as broken.
   if ((text.match(/\(/g) ?? []).length !== (text.match(/\)/g) ?? []).length) return false;
@@ -80,7 +82,7 @@ function acceptable(text: string, companyName: string) {
 const CALL_TO_ACTION =
   /^(explore|find|discover|visit|view|see|browse|meet|join|get|call|book|shop|check|read|learn|click|download|donate|give|register|apply|start|request|schedule|contact|follow|watch|enquire|order|reserve|try|take|let|make|choose|sign|subscribe|open|share|support|help|volunteer|become|refer|claim|grab|save|enjoy|experience)\b/i;
 const SECTION_LABEL =
-  /^(our|my|your|the people|the team|also|this|these|that|those|why|how|what|when|where|who|which|upcoming|latest|recent|featured|popular|related|other|more|all|frequently|most)\b/i;
+  /^(our|my|your|the people|the team|also|this|these|that|those|why|how|what|when|where|who|which|upcoming|latest|recent|featured|popular|related|other|more|all|frequently|most|about|things to|welcome|bem-vindo|bienvenue|bienvenido)\b/i;
 const PAGE_PART =
   /\b(search|options|board of|directors|card|account|enrol|enroll|gallery|careers|vacanc|testimonials?|partners|sponsors|supporters|insights|blog|news|events?|suites?|floor ?plans?|to avoid|tips|guide|resources|downloads?|forms?|policy|policies)\b/i;
 const SEASONAL = /\b(holiday|christmas|xmas|new year|easter|black friday|this season|sale)\b/i;
