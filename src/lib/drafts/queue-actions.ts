@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { isOutreachAllowed, outreachBlockedMessage } from "@/lib/compliance/permission";
 import { findLeadSuppression } from "@/lib/compliance/suppression";
+import { getAppEnv } from "@/lib/env";
 import { EmailDraft } from "@/models/EmailDraft";
 import { Lead } from "@/models/Lead";
 import { SentEmail } from "@/models/SentEmail";
@@ -60,6 +61,15 @@ export async function rejectPendingDraft(draftId: string, reason: string) {
   );
 }
 
+function originOf(url: string | undefined) {
+  if (!url) return undefined;
+  try {
+    return new URL(url).origin;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function approvePendingDraft(draftId: string) {
   if (!mongoose.isValidObjectId(draftId)) {
     return { ok: false as const, error: "Draft not found." };
@@ -85,6 +95,18 @@ export async function approvePendingDraft(draftId: string) {
     return {
       ok: false as const,
       error: "Add the public source page for this email before approving.",
+    };
+  }
+  // The sender refuses an unsubscribe link that isn't on the live address, so
+  // catch it here rather than letting an approved email fail later.
+  const liveOrigin = originOf(getAppEnv().APP_BASE_URL);
+  const linkOrigin = originOf(
+    draft.body.match(/https?:\/\/[^\s<>]+\/unsubscribe\/[A-Za-z0-9_-]{40,50}/i)?.[0],
+  );
+  if (liveOrigin && linkOrigin !== liveOrigin) {
+    return {
+      ok: false as const,
+      error: `This email’s unsubscribe link points to ${linkOrigin ?? "nothing"}, not ${liveOrigin}. Reject it and draft it again.`,
     };
   }
   const isInitial = draft.sequenceStep === 0;
