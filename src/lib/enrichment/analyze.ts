@@ -270,9 +270,9 @@ export function scoreLead(
     ),
   );
   const hasReviewComplaint = signals.some((signal) => signal.key === "review_complaint");
+  // A draft waiting for approval hasn't contacted anyone yet; re-checking its
+  // research must not zero the score, or the lead can never be drafted again.
   const alreadyContacted = [
-    "drafted",
-    "approved",
     "sent",
     "replied",
     "interested",
