@@ -85,7 +85,8 @@ const SECTION_LABEL =
   /^(our|my|your|the people|the team|also|this|these|that|those|why|how|what|when|where|who|which|upcoming|latest|recent|featured|popular|related|other|more|all|frequently|most|about|things to|welcome|bem-vindo|bienvenue|bienvenido)\b/i;
 const PAGE_PART =
   /\b(search|options|board of|directors|card|account|enrol|enroll|gallery|careers|vacanc|testimonials?|partners|sponsors|supporters|insights|blog|news|events?|suites?|floor ?plans?|to avoid|tips|guide|resources|downloads?|forms?|policy|policies)\b/i;
-const SEASONAL = /\b(holiday|christmas|xmas|new year|easter|black friday|this season|sale)\b/i;
+const SEASONAL =
+  /\b(holiday|christmas|xmas|new year|easter|black friday|this season|sale|discount|special offers?|promo(tion)?s?|deals?|% off|monthly|limited time|starting from|january|february|march|april|june|july|august|september|october|november|december)\b|\d+\s?%/i;
 const FILLER = new Set(["the", "a", "an", "of", "and", "for", "to", "in", "at", "on", "with", "by", "&", "we", "are", "is", "our", "us", "you", "your", "welcome"]);
 
 function wordsOf(text: string) {
