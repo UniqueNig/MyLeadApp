@@ -89,6 +89,8 @@ export interface LeadDocument extends mongoose.Document {
   detectedTools: string[];
   /** Short lines quoted from the business's own website (tagline, headings). */
   siteHighlights: string[];
+  /** Which version of website research produced needSignals (lib/enrichment/version.ts). */
+  researchVersion?: number;
   source?: string;
   enrichedAt?: Date;
   score: number;
@@ -140,6 +142,7 @@ const LeadSchema = new mongoose.Schema<LeadDocument>(
     websiteSnapshot: { type: String, maxlength: 4000 },
     detectedTools: { type: [String], default: [] },
     siteHighlights: { type: [String], default: [] },
+    researchVersion: { type: Number, min: 0 },
     source: { type: String, trim: true, maxlength: 80 },
     enrichedAt: { type: Date },
     score: { type: Number, min: 0, max: 100, default: 0, required: true },

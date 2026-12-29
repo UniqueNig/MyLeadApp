@@ -68,10 +68,12 @@ type Kind =
   | "professional"
   | "school"
   | "realestate"
+  | "nonprofit"
   | "general";
 
 function kindOf(niche?: string): Kind {
   const text = (niche ?? "").toLocaleLowerCase("en");
+  if (/nonprofit|non-profit|charit|ngo\b|foundation|communit/.test(text)) return "nonprofit";
   if (/restaurant|cafe|café|food|bar|bakery|catering/.test(text)) return "restaurant";
   if (/salon|spa|beauty|barber|nail|hair|lash|brow/.test(text)) return "salon";
   if (/clinic|dental|dentist|health|medical|physio|vet|pharmacy|optician/.test(text)) return "clinic";
@@ -84,10 +86,12 @@ function kindOf(niche?: string): Kind {
   return "general";
 }
 
-type Topic = "booking" | "reservations" | "ordering" | "quote" | "other";
+type Topic = "booking" | "reservations" | "ordering" | "quote" | "donation" | "forms" | "other";
 
 function topicOf(text: string): Topic {
   const lower = text.toLocaleLowerCase("en");
+  if (/donat|giving|\bgive\b|fundrais/.test(lower)) return "donation";
+  if (/portal|intake|form|registration|sign-?up|check-?in/.test(lower)) return "forms";
   if (/order|deliver|takeaway|pick\s?up|shop|store/.test(lower)) return "ordering";
   if (/reserv|table/.test(lower)) return "reservations";
   if (/book|appoint|schedul|class|session|consult|enrol/.test(lower)) return "booking";
@@ -117,6 +121,10 @@ const ACTION_IMPACT: Record<Kind, Partial<Record<Topic, string[]>>> = {
     ],
   },
   clinic: {
+    forms: [
+      "Patients often like to fill in their forms at home, so the first visit starts on time.",
+      "When forms are done online before the visit, the front desk isn’t retyping them.",
+    ],
     booking: [
       "Patients who can’t book outside opening hours often wait, or call another practice.",
       "Booking by phone means patients have to catch you while the front desk is free.",
@@ -163,16 +171,36 @@ const ACTION_IMPACT: Record<Kind, Partial<Record<Topic, string[]>>> = {
       "Buyers and renters often want to book a viewing straight away, while they’re still looking.",
     ],
   },
-  general: {},
+  nonprofit: {
+    donation: [
+      "People who decide to give often do it there and then on their phone, and the moment can pass.",
+      "Someone reading about your work is most ready to give right then, before they close the page.",
+    ],
+    booking: [
+      "People who want to take part often look in the evening, when nobody is there to answer.",
+    ],
+  },
+  general: {
+    donation: [
+      "People who decide to give often do it there and then on their phone, and the moment can pass.",
+    ],
+    forms: [
+      "People often prefer to fill in details at home, in their own time, rather than on the phone.",
+    ],
+  },
 };
 
 const GENERAL_ACTION_IMPACT = [
-  "Customers may have to call or visit instead, and some may give up.",
-  "That leaves customers calling during opening hours, and some won’t.",
+  "People may have to call or visit instead, and some may give up.",
+  "That leaves people calling during opening hours, and some won’t.",
 ];
 
 function actionImpact(kind: Kind, topic: Topic, seed: number) {
-  const options = ACTION_IMPACT[kind][topic] ?? ACTION_IMPACT[kind].booking ?? GENERAL_ACTION_IMPACT;
+  const options =
+    ACTION_IMPACT[kind][topic] ??
+    ACTION_IMPACT.general[topic] ??
+    (topic === "other" ? undefined : ACTION_IMPACT[kind].booking) ??
+    GENERAL_ACTION_IMPACT;
   return pick(options, seed, 1);
 }
 
@@ -203,17 +231,14 @@ export function describeFinding(
         // Asking leaves room to be wrong without sounding careless.
         observation: pick(
           [
-            `I couldn’t find ${label} on ${site}. Have I missed it?`,
-            `I looked for ${label} on ${site} and couldn’t see any. Did I miss it?`,
-            `I couldn’t spot ${label} on ${site}, unless I missed it.`,
+            `I couldn’t find any ${label} on ${site}. Have I missed it?`,
+            `I looked for any sign of ${label} on ${site} and couldn’t see one. Did I miss it?`,
+            `I couldn’t spot any ${label} on ${site}, unless I missed it.`,
           ],
           seed,
           2,
         ),
-        impact:
-          topic === "other"
-            ? pick(GENERAL_ACTION_IMPACT, seed, 1)
-            : actionImpact(kind, topic, seed),
+        impact: actionImpact(kind, topic, seed),
         idea: `${label} on your website`,
         offer: pick(
           [`a sample page showing ${label}`, `a quick mock-up of ${label} for your site`],
@@ -409,4 +434,61 @@ export function senderIntro(name: string, role: string, firstNameOnly = false) {
   if (!cleanRole) return `I’m ${shown}.`;
   const article = /^[aeiou]/i.test(cleanRole) ? "an" : "a";
   return `I’m ${shown}, ${article} ${cleanRole.toLocaleLowerCase("en")}.`;
+}
+
+const PLACE_NOUNS: Record<Kind, string> = {
+  restaurant: "places to eat",
+  salon: "salons",
+  clinic: "clinics",
+  fitness: "gyms and studios",
+  hotel: "places to stay",
+  trades: "local trades",
+  professional: "local firms",
+  school: "schools",
+  realestate: "estate agents",
+  nonprofit: "local charities",
+  general: "local businesses",
+};
+
+/** The street part of a listed address, if it reads like one ("Lumumba Avenue"). */
+function streetOf(address: string | undefined, city: string | undefined) {
+  if (!address) return "";
+  const cityLower = city?.trim().toLocaleLowerCase("en");
+  const part = address
+    .split(",")
+    .map((piece) => piece.trim())
+    .find(
+      (piece) =>
+        /\p{L}{3}/u.test(piece) &&
+        piece.toLocaleLowerCase("en") !== cityLower &&
+        piece.split(/\s+/).length <= 6 &&
+        !/^[A-Z]\d[A-Z]\s?\d[A-Z]\d$/i.test(piece),
+    );
+  return part ?? "";
+}
+
+/**
+ * Where they were found, for an email that has none of their own words to
+ * quote: "I found you on Lumumba Avenue while looking at places to eat in
+ * Kampala." Only listed facts are used; empty when the city is unknown.
+ */
+export function foundSentence(input: {
+  companyName: string;
+  niche?: string;
+  city?: string;
+  address?: string;
+}) {
+  const city = input.city?.trim();
+  if (!city) return "";
+  const street = streetOf(input.address, city);
+  const where = street ? ` ${/^\d/.test(street) ? "at" : "on"} ${street}` : "";
+  const noun = PLACE_NOUNS[kindOf(input.niche)];
+  return pick(
+    [
+      `I was looking at ${noun} in ${city} and found you${where}.`,
+      `I found you${where} while looking at ${noun} in ${city}.`,
+    ],
+    seedFor(input.companyName),
+    12,
+  );
 }

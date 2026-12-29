@@ -6,11 +6,9 @@
 
 import { leadFinding } from "@/lib/drafts/findings";
 import { enrichLeadDocument } from "@/lib/enrichment/run";
+import { RESEARCH_VERSION, researchIsCurrent } from "@/lib/enrichment/version";
 import { EmailDraft, type EmailDraftDocument } from "@/models/EmailDraft";
 import { Lead, type LeadDocument } from "@/models/Lead";
-
-/** Research done before this time used the old, unreliable detector. */
-export const FINDINGS_CHECKED_SINCE = new Date("2026-12-29T00:00:00Z");
 
 export type RecheckResult = { ok: true } | { ok: false; reason: string };
 
@@ -35,7 +33,7 @@ export async function recheckDraftFinding(
   lead: LeadDocument,
 ): Promise<RecheckResult> {
   if (!lead.website) return { ok: true };
-  if (lead.enrichedAt && lead.enrichedAt >= FINDINGS_CHECKED_SINCE) return { ok: true };
+  if (researchIsCurrent(lead)) return { ok: true };
 
   const version = await initialVersion(draft);
   const before = leadFinding(
@@ -99,7 +97,7 @@ export async function recheckPendingDrafts(limit = 25) {
     if (checked >= limit) break;
     const lead = await Lead.findById(draft.leadId);
     if (!lead?.website) continue;
-    if (lead.enrichedAt && lead.enrichedAt >= FINDINGS_CHECKED_SINCE) continue;
+    if (researchIsCurrent(lead)) continue;
     checked += 1;
     const result = await recheckDraftFinding(draft, lead);
     if (!result.ok) {
@@ -130,8 +128,8 @@ export async function recheckWhatsappLeads(
       },
       {
         $or: [
-          { enrichedAt: { $exists: false } },
-          { enrichedAt: { $lt: FINDINGS_CHECKED_SINCE } },
+          { researchVersion: { $exists: false } },
+          { researchVersion: { $lt: RESEARCH_VERSION } },
         ],
       },
     ],

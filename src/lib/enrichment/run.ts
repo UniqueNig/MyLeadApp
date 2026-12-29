@@ -6,6 +6,7 @@ import {
 import { fetchPublicWebsite } from "@/lib/enrichment/safe-website";
 import type { LeadDocument } from "@/models/Lead";
 import { Niche } from "@/models/Niche";
+import { RESEARCH_VERSION } from "@/lib/enrichment/version";
 
 export async function enrichLeadDocument(lead: LeadDocument) {
   const niche =
@@ -32,6 +33,7 @@ export async function enrichLeadDocument(lead: LeadDocument) {
     needSignals: enrichment.needSignals,
     score: enrichment.score,
     enrichedAt: new Date(),
+    researchVersion: RESEARCH_VERSION,
   });
   if (!lead.email && enrichment.email) {
     lead.email = enrichment.email;

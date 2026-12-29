@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 
-import { isLeadSuppressed } from "@/lib/compliance/suppression";
+import { businessSuppressionDomain, isLeadSuppressed } from "@/lib/compliance/suppression";
 import { issueUnsubscribeToken } from "@/lib/compliance/unsubscribe";
 import { getAppEnv } from "@/lib/env";
 import {
@@ -30,6 +30,7 @@ export type DraftRuleCode =
   | "setup_needed"
   | "below_score"
   | "no_research"
+  | "same_inbox"
   | "other";
 
 export class DraftRuleError extends Error {
@@ -138,6 +139,46 @@ export async function createInitialDraftForLead(leadId: string, baseUrl: string)
     );
   }
 
+  // Their email is on their own domain, which usually means a website lives
+  // there too (a hotel's bar using the hotel's address), so "no website" may
+  // be wrong. Better to send nothing than tell them something untrue.
+  const emailDomain = businessSuppressionDomain({ email: lead.email });
+  const onlyFinding = lead.needSignals.filter((signal) => signal.value && signal.evidence?.trim());
+  if (!lead.website && emailDomain && onlyFinding.every((signal) => signal.key === "no_website")) {
+    throw new DraftRuleError(
+      `Their email is on ${emailDomain}, so they probably have a website there. Add it as their website and run research again.`,
+      400,
+      "no_research",
+    );
+  }
+
+  // One business, one email: outlets that share an inbox (a hotel's
+  // restaurants, a chain's branches) shouldn't each get a separate note.
+  const sameInbox = await Lead.find({
+    _id: { $ne: lead._id },
+    $or: [
+      { email: lead.email },
+      ...(emailDomain ? [{ email: new RegExp(`@${escapeRegex(emailDomain)}$`, "i") }] : []),
+    ],
+  })
+    .select("_id")
+    .limit(50)
+    .lean();
+  if (
+    sameInbox.length &&
+    (await EmailDraft.exists({
+      leadId: { $in: sameInbox.map((other) => other._id) },
+      sequenceStep: 0,
+      status: { $in: ["pending", "approved", "scheduled", "sent"] },
+    }))
+  ) {
+    throw new DraftRuleError(
+      "Another lead with the same email address or business domain already has an email, so this one was skipped.",
+      409,
+      "same_inbox",
+    );
+  }
+
   const niche = lead.niche
     ? await Niche.findOne({
         name: new RegExp(`^${escapeRegex(lead.niche)}$`, "i"),
@@ -163,6 +204,7 @@ export async function createInitialDraftForLead(leadId: string, baseUrl: string)
     niche: niche.name,
     city: lead.city,
     country: lead.country,
+    address: lead.address,
     needSignals: lead.needSignals,
     websiteSnapshot: lead.websiteSnapshot,
     siteHighlights: lead.siteHighlights,

@@ -82,6 +82,7 @@ const DRAFT_RULE_REASONS: Record<DraftRuleCode, NoDraftReason | undefined> = {
   setup_needed: "setupNeeded",
   below_score: "belowScore",
   no_research: "noResearchEvidence",
+  same_inbox: "notEligible",
   other: "notEligible",
 };
 
