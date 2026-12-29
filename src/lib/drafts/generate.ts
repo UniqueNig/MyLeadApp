@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { leadFinding, senderIntro, type Finding } from "@/lib/drafts/findings";
+import { leadFinding, pick, seedFor, senderIntro, type Finding } from "@/lib/drafts/findings";
 import { capWords, strongestSignal } from "@/lib/drafts/observation";
 import { builtSentence, pickProject } from "@/lib/drafts/proof";
 import type { AppEnv } from "@/lib/env";
@@ -27,6 +27,8 @@ type DraftBrief = {
   pitchAngles: string[];
   needSignals: { key: string; evidence: string }[];
   websiteSnapshot?: string;
+  /** Short lines quoted from their own website. */
+  highlights: string[];
   sender: {
     name: string;
     role: string;
@@ -52,9 +54,10 @@ export class DraftGenerationError extends Error {
   }
 }
 
-// The finished email (with signature and footer) is still capped at 110 words.
-const MAX_CORE_WORDS = 85;
-const MAX_EMAIL_WORDS = 110;
+// The finished email (with signature and footer) is capped at 130 words: room
+// for one line of their own words, the finding, why it matters, and past work.
+const MAX_CORE_WORDS = 105;
+const MAX_EMAIL_WORDS = 130;
 
 /** Words left for the message once the signature, opt-out line, and address are added. */
 function coreWordBudget(sender: DraftBrief["sender"]) {
@@ -63,51 +66,107 @@ function coreWordBudget(sender: DraftBrief["sender"]) {
 }
 
 const SHORT_CLOSE = "Should I make it? Just reply “yes” and I’ll send it.";
-const FULL_CLOSE = `${SHORT_CLOSE} You don’t have to take it further.`;
+
+/** Ways to ask; each must ask them to reply. */
+const CLOSES = [
+  SHORT_CLOSE,
+  "Would that help? Reply “yes” and I’ll put it together.",
+  "Want me to go ahead? A one-word “yes” reply is all I need.",
+];
+const NO_PRESSURE = [
+  "You don’t have to take it further.",
+  "There’s no obligation at all.",
+  "No strings attached.",
+];
+
+/** "Hi Ritual team," / "Hi team at The Glenelg Public House," / "Hi Sam,". */
+function greetingFor(companyName: string, contactName: string | undefined, seed: number) {
+  const hello = pick(["Hello", "Hi"], seed, 5);
+  const company = companyName.trim();
+  if (contactName?.trim()) return `${hello} ${contactName.trim()},`;
+  if (countWords(company) > 5) return `${hello},`;
+  return /^the\s/i.test(company) ? `${hello} team at ${company},` : `${hello} ${company} team,`;
+}
+
+/** Their own words, quoted, so the email could only have been sent to them. */
+function detailSentence(highlight: string, seed: number) {
+  const quote = highlight.replace(/[.!?]+$/, "");
+  return pick(
+    [
+      `“${quote}” on your website caught my eye.`,
+      `I was reading your website, and “${quote}” stood out.`,
+      `I liked “${quote}” on your homepage.`,
+    ],
+    seed,
+    6,
+  );
+}
 
 function templateCopy(brief: DraftBrief) {
   const { finding, sender } = brief;
-  const greeting = brief.contactName?.trim()
-    ? `Hello ${brief.contactName.trim()},`
-    : countWords(brief.companyName) <= 4
-      ? `Hello ${brief.companyName} team,`
-      : "Hello,";
+  const seed = seedFor(`${brief.companyName} ${brief.city ?? ""}`);
+  const greeting = greetingFor(brief.companyName, brief.contactName, seed);
   const project = pickProject(sender.sampleProjects, brief);
   const intro = senderIntro(sender.name, sender.role, true);
-  const compose = (proof: string, impact = finding.impact, close = FULL_CLOSE) =>
+  const offerLine = pick(
+    [
+      `I can make ${finding.offer} for you to look at first, free.`,
+      `I’d happily put together ${finding.offer} so you can see it first, free.`,
+      `If it’s useful, I’ll make ${finding.offer} for you to see before deciding anything, free.`,
+    ],
+    seed,
+    7,
+  );
+  const shortClose = pick(CLOSES, seed, 8);
+  const fullClose = `${shortClose} ${pick(NO_PRESSURE, seed, 9)}`;
+  const highlight = brief.highlights.find((line) => countWords(line) <= 10);
+  const detail = highlight ? detailSentence(highlight, seed) : "";
+
+  const compose = (
+    opener: string,
+    proof: string,
+    impact = finding.impact,
+    close = fullClose,
+  ) =>
     [
       greeting,
-      `${brief.observation.text} ${impact}`.trim(),
-      [intro, proof, `I can make ${finding.offer} for you to look at first, free.`]
-        .filter(Boolean)
-        .join(" "),
+      [opener, brief.observation.text, impact].filter(Boolean).join(" "),
+      [intro, proof, offerLine].filter(Boolean).join(" "),
       close,
     ].join("\n\n");
 
   // Long names and addresses leave less room, so these go from fullest to
-  // shortest and the first that fits is used. Past work is the best proof, so
-  // it goes only after the softer closing line.
+  // shortest and the first that fits is used. Their own words come first,
+  // then past work, then the softer closing line.
   const shortProof = project
     ? `I built ${project.name.trim()}${project.url ? `: ${project.url}` : "."}`
     : "";
   const budget = coreWordBudget(sender);
+  const longProof = project
+    ? `${builtSentence(project)}${project.url ? ` You can see it at ${project.url}` : ""}`
+    : "";
+  // Their own words come first, then why it matters, then past work.
+  const openers = detail ? [detail, ""] : [""];
+  const proofs = project ? [longProof, shortProof, ""] : [""];
   const bodies = [
-    ...(project
-      ? [
-          compose(
-            `${builtSentence(project)}${project.url ? ` You can see it at ${project.url}` : ""}`,
-          ),
-          compose(shortProof),
-          compose(shortProof, finding.impact, SHORT_CLOSE),
-        ]
-      : []),
-    compose(""),
-    compose("", finding.impact, SHORT_CLOSE),
-    compose("", "", SHORT_CLOSE),
+    ...openers.flatMap((opener) =>
+      proofs.flatMap((proof) => [
+        compose(opener, proof),
+        compose(opener, proof, finding.impact, shortClose),
+      ]),
+    ),
+    ...openers.map((opener) => compose(opener, "", "", shortClose)),
+  ]
     // A link is not a sentence, so what follows it starts on its own line.
-  ].map((body) => body.replace(/(https?:\/\/\S+) /, "$1\n\n"));
+    .map((body) => body.replace(/(https?:\/\/\S+) /, "$1\n\n"));
+
+  const subjects = [
+    finding.subject,
+    `Quick question for ${brief.companyName}`,
+    `${finding.subject} at ${brief.companyName}`,
+  ].filter((subject) => countWords(subject) < 8);
   return {
-    subject: finding.subject,
+    subject: pick(subjects, seed, 10),
     body: bodies.find((body) => countWords(body) <= budget) ?? bodies[bodies.length - 1],
     personalization_note: brief.observation.text,
   };
@@ -117,11 +176,12 @@ function makeSystemPrompt() {
   return `You write one-to-one cold outreach email drafts for a freelance developer. Return only JSON with exactly these keys: subject, body, personalization_note. The body is the message before the app appends the sender signature, opt-out sentence, unsubscribe link, and postal address.
 
 Rules:
-- Keep the final email, including the app-added signature and compliance footer, between 60 and 110 words.
+- Keep the final email, including the app-added signature and compliance footer, between 60 and 130 words.
 - Write very simple English, the way one person talks to another. Short sentences and everyday words. No technical terms, no marketing language, and no dashes between clauses.
 - Keep the subject under 8 words, specific and calm, with no clickbait, all-caps, or emoji.
-- Begin the body with a simple greeting. The first full sentence after the greeting must state the provided observation accurately; quote its wording where possible.
-- Say in one sentence why the observation matters to their customers. Do not invent business facts, website features, services, results, client history, urgency, prior contact, or familiarity.
+- Begin the body with a simple greeting. If highlights are supplied, open with one short sentence that quotes one of them exactly, in quotation marks, to show you read their website. Then state the provided observation accurately, keeping its wording, including any "did I miss it" question.
+- Write it so it could only have been sent to this business. Never use stock lines such as "I came across", "I hope this finds you well", "I wanted to reach out", or "I help businesses like yours". Don't follow a fixed template; vary the order and wording.
+- Say in one sentence why the observation matters to their customers, for their kind of business (niche) and where they are (city). Do not invent business facts, website features, services, results, client history, urgency, prior contact, or familiarity.
 - Use the supplied needSignals and websiteSnapshot only as evidence, and never add details they do not support.
 - Offer to make exactly what finding.offer describes, free, for them to look at before they decide anything. Promise nothing else.
 - Use only the supplied sender profile. If sampleProject is supplied, mention it in one short sentence as something the sender built, with its url when there is one. Otherwise do not mention past work. Never include any other web address.
@@ -252,6 +312,7 @@ function modelBrief(brief: DraftBrief) {
     finding: { impact: brief.finding.impact, offer: brief.finding.offer },
     needSignals: brief.needSignals,
     websiteSnapshot: brief.websiteSnapshot,
+    highlights: brief.highlights,
     sender: {
       intro: senderIntro(brief.sender.name, brief.sender.role, true),
       bio: brief.sender.bio,
@@ -462,24 +523,43 @@ Rules:
 - personalization_note must say which follow-up step this is and identify the original context.`;
 }
 
+function escapeForRegex(text: string) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function followUpTemplateCopy(brief: FollowUpDraftBrief) {
-  const greeting = brief.contactName?.trim()
-    ? `Hello ${brief.contactName.trim()},`
-    : "Hello there,";
-  const subjectBase = brief.initialSubject
-    .replace(/^re:\s*/i, "")
-    .trim()
+  const seed = seedFor(brief.companyName);
+  const company = brief.companyName.trim();
+  const greeting = greetingFor(company, brief.contactName, seed);
+  const original = brief.initialSubject.replace(/^re:\s*/i, "").trim();
+  // "Re: …" must stay under 8 words; drop the "at <business>" ending first.
+  const shortened = original.replace(new RegExp(`\\s+(at|for)\\s+${escapeForRegex(company)}$`, "i"), "");
+  const subjectBase = (countWords(original) <= 6 ? original : shortened)
     .split(/\s+/)
     .slice(0, 6)
     .join(" ");
-  const context = subjectBase || "my earlier note";
-  const body =
+  // "Quick question for X" isn't a topic; refer to the note itself instead.
+  const topic =
+    !subjectBase || /^quick question/i.test(subjectBase)
+      ? "my note last week"
+      : `my note about ${
+          shortened.startsWith(company)
+            ? shortened
+            : shortened.charAt(0).toLocaleLowerCase("en") + shortened.slice(1)
+        }`;
+  const lines =
     brief.sequenceStep === 1
-      ? `${greeting}\n\nI wrote to you about ${context}. I can still make that free sample for ${brief.companyName}. Should I go ahead?`
-      : `${greeting}\n\nThis is my last message about ${context} for ${brief.companyName}. If you would like the free sample, just reply “yes”. No problem if not.`;
+      ? [
+          `Just following up on ${topic}. I’m still happy to make that free sample for ${company}. Should I go ahead?`,
+          `I wanted to check you saw ${topic}. The free sample for ${company} is still on offer. Shall I make it?`,
+        ]
+      : [
+          `This is my last message about ${topic.replace(/^my note about /, "")}. If a free sample for ${company} would help, just reply “yes”. No problem if not.`,
+          `One last note from me. If you’d still like the free sample for ${company}, reply “yes” and I’ll make it. If not, no worries at all.`,
+        ];
   return {
-    subject: `Re: ${context}`,
-    body,
+    subject: `Re: ${subjectBase || "my earlier note"}`,
+    body: `${greeting}\n\n${pick(lines, seed, 11)}`,
     personalization_note: `Follow-up ${brief.sequenceStep}, based on the initial email: ${brief.initialObservation}`,
   };
 }
@@ -579,6 +659,7 @@ export function draftBriefFromLead(input: {
   country?: string;
   needSignals: NeedSignal[];
   websiteSnapshot?: string;
+  siteHighlights?: string[];
   sender: WorkspaceSettingsDocument;
   pitchAngle: string;
   pitchAngles: string[];
@@ -641,6 +722,7 @@ export function draftBriefFromLead(input: {
       .map((item) => ({ key: item.key, evidence: item.evidence!.trim() }))
       .slice(0, 8),
     websiteSnapshot: input.websiteSnapshot?.slice(0, 2000),
+    highlights: (input.siteHighlights ?? []).slice(0, 4),
     sender: {
       name: input.sender.senderName,
       role: input.sender.senderRole,

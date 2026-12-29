@@ -4,6 +4,8 @@ import { connectToDatabase } from "@/lib/db";
 import type { NoDraftReason, NoDraftReasonCounts } from "@/lib/automation/outcomes";
 import { isOutreachAllowed, type OutreachBasis } from "@/lib/compliance/permission";
 import { createInitialDraftForLead, DraftRuleError } from "@/lib/drafts/create";
+import { applyIntentToRecentReplies } from "@/lib/replies/opt-out";
+import { recheckPendingDrafts, recheckWhatsappLeads } from "@/lib/drafts/recheck";
 import type { DraftRuleCode } from "@/lib/drafts/create";
 import { DraftGenerationError } from "@/lib/drafts/generate";
 import { queueDueFollowUps } from "@/lib/followups/daily";
@@ -314,6 +316,26 @@ async function executeDailyRun(
       removedLeads = await removeUnreachableLeads();
     } catch {
       // Cleanup is housekeeping; never block preparation on it.
+    }
+    try {
+      // Honour removal requests in replies that arrived before this check existed.
+      await applyIntentToRecentReplies();
+    } catch {
+      // Same: never block preparation on housekeeping.
+    }
+    try {
+      // Withdraw waiting drafts whose finding turns out not to be true.
+      await recheckPendingDrafts();
+    } catch {
+      // Same: never block preparation on housekeeping.
+    }
+    try {
+      const outreach = await WorkspaceSettings.findOne({ key: "owner" })
+        .select("outreachBasis")
+        .lean();
+      await recheckWhatsappLeads(await whatsappFilter(outreach?.outreachBasis));
+    } catch {
+      // Same: never block preparation on housekeeping.
     }
   }
   const settings = await WorkspaceSettings.findOne({ key: "owner" })

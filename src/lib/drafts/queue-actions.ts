@@ -196,7 +196,7 @@ export async function approvePendingDraft(draftId: string) {
     };
   }
   if (
-    (isInitial && (bodyWords < 60 || bodyWords > 110)) ||
+    (isInitial && (bodyWords < 60 || bodyWords > 130)) ||
     /<[^>]+>|\*\*|^#{1,6}\s/m.test(draft.body) ||
     !/reply.+no thanks/i.test(draft.body) ||
     (isInitial && (!observationAnchor || !normalizedBody.includes(observationAnchor))) ||
@@ -209,7 +209,7 @@ export async function approvePendingDraft(draftId: string) {
     return {
       ok: false as const,
       error:
-        "Keep the email between 60 and 110 plain-text words, with your current signature, postal address, opt-out line, and unsubscribe link.",
+        "Keep the email between 60 and 130 plain-text words, with your current signature, postal address, opt-out line, and unsubscribe link.",
     };
   }
 

@@ -5,6 +5,7 @@
 
 import { renderReplyNotificationHtml } from "@/lib/email/templates";
 import type { AppEnv } from "@/lib/env";
+import { applyReplyIntent } from "@/lib/replies/opt-out";
 import { Lead } from "@/models/Lead";
 import { SentEmail } from "@/models/SentEmail";
 
@@ -185,6 +186,8 @@ export async function handleInboundEmail(env: AppEnv, event: InboundEmailEvent) 
     lead.status = "replied";
     await lead.save();
   }
+  // "Remove us from your list" goes straight onto the suppression list.
+  if (lead) await applyReplyIntent({ lead, replyText: body, replyFrom: fromAddress });
 
   const leadUrl =
     lead && env.APP_BASE_URL

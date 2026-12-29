@@ -16,7 +16,7 @@ Everything below runs by itself once the app is deployed. The only step that nee
 | Every 3 hours until 7pm | Extra search rounds top up the approval queue when it runs low. |
 | Every 5 minutes | The send check. If an approved email is due, it sends one, then waits a random gap before the next. |
 | Each recipient's morning | Emails go out during working hours in the business's own time zone, not Lagos time. |
-| When someone replies | Resend receives the reply, Fieldnote attaches it to the lead, stops follow-ups, and emails you an alert. |
+| When someone replies | Resend receives the reply, Fieldnote attaches it to the lead, stops follow-ups, and emails you an alert. A reply asking to be removed puts the address and the business domain on the suppression list; a plain no marks the lead not interested. |
 | 4 and 9 business days after an email | If follow-ups are on and there is no reply, a shorter follow-up draft is added to the approval queue. |
 | Daily | Leads with no email and no usable WhatsApp number for 10 days are removed, and their place is remembered so they are not found again. |
 | Each morning | A summary email to `OWNER_NOTIFY_EMAIL` with what was found, sent, and replied. |
@@ -37,7 +37,14 @@ The scheduler lives inside the app (`src/instrumentation.ts` → `src/lib/automa
 
 ### How drafts are written
 
-For each business, Fieldnote reads the public website (respecting `robots.txt`) and records findings: missing online booking, no menu page, a broken security certificate, slow pages, and so on. The draft uses one real finding: what was noticed, why it matters to that kind of business, one idea, and a short offer. The default writer is a built-in template, so no AI service is needed. Gemini can write drafts instead if `AI_PROVIDER=gemini` is set; the template is used whenever Gemini is busy or breaks a rule.
+For each business, Fieldnote reads the public website (respecting `robots.txt`) and records findings: missing online booking, a broken security certificate, slow pages, and so on.
+
+- **Only true findings.** Booking, reservations, ordering, quotes and sign-in are detected from links, buttons, embedded tools (Square, Booksy, Fresha, OpenTable, Resy, Uber Eats and many more) and the site's structured data, not only its visible text (`src/lib/enrichment/features.ts`). A site that can't be read properly is never said to lack anything. Fine dining and steakhouses are never pitched online ordering.
+- **No generic emails.** A business with nothing specific and true to point out gets no email at all.
+- **Personal and varied.** Each email quotes a line from the business's own website (its tagline or a heading, `src/lib/enrichment/highlights.ts`), explains why the finding matters for that type of business, and asks rather than accuses ("Did I miss it?"). Greetings, openers, offers and closing lines vary per business, so no two emails share a skeleton.
+- **Checked before sending.** Drafts researched before the detector was fixed are re-checked against the live website before they are sent, and once a day while waiting for approval. If the finding no longer holds, the draft is withdrawn and the lead is drafted again (`src/lib/drafts/recheck.ts`).
+
+First emails are 60–130 words including the signature and footer; follow-ups are shorter. The default writer is built in, so no AI service is needed. Gemini can write drafts instead if `AI_PROVIDER=gemini` is set; the built-in writer is used whenever Gemini is busy or breaks a rule.
 
 Emails are sent as simple HTML cards with a plain-text copy, an unsubscribe link, and your postal address.
 

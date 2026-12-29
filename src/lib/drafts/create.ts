@@ -128,12 +128,11 @@ export async function createInitialDraftForLead(leadId: string, baseUrl: string)
       "below_score",
     );
   }
-  if (
-    !lead.needSignals.some((signal) => signal.value && signal.evidence?.trim()) &&
-    !lead.websiteSnapshot?.trim()
-  ) {
+  // Without a specific, checked finding the email can only be generic, and
+  // generic cold emails get ignored or annoy people. Skip the lead instead.
+  if (!lead.needSignals.some((signal) => signal.value && signal.evidence?.trim())) {
     throw new DraftRuleError(
-      "Run website research first to collect a real public observation.",
+      "Nothing specific to point out on this business's website yet, so no email was drafted. Run website research again or skip it.",
       400,
       "no_research",
     );
@@ -166,6 +165,7 @@ export async function createInitialDraftForLead(leadId: string, baseUrl: string)
     country: lead.country,
     needSignals: lead.needSignals,
     websiteSnapshot: lead.websiteSnapshot,
+    siteHighlights: lead.siteHighlights,
     sender: settings,
     pitchAngle,
     pitchAngles: niche.pitchAngles,

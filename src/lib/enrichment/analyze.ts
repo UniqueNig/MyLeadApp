@@ -1,6 +1,8 @@
 import type { NeedSignal } from "@/models/Lead";
 import type { LeadDocument } from "@/models/Lead";
 import type { NicheDocument } from "@/models/Niche";
+import { detectSiteFeatures, featureForRule } from "@/lib/enrichment/features";
+import { extractHighlights } from "@/lib/enrichment/highlights";
 import { htmlToVisibleText } from "@/lib/enrichment/safe-website";
 
 const GENERIC_EMAIL_NAMES = new Set([
@@ -67,6 +69,7 @@ export type LeadEnrichment = {
   contactName?: string;
   contactRole?: string;
   detectedTools: string[];
+  siteHighlights: string[];
   needSignals: NeedSignal[];
   score: number;
 };
@@ -164,12 +167,28 @@ function currentWebsiteSignals(niche: NicheDocument, facts: WebsiteFacts) {
     .map((page) => htmlToVisibleText(page.body))
     .join("\n")
     .toLocaleLowerCase("en");
+  // Raw HTML too: booking and ordering usually live in links and widgets.
+  const rawHtml = facts.pages
+    .map((page) => page.body)
+    .join("\n")
+    .toLocaleLowerCase("en");
+  const site = detectSiteFeatures(facts.pages);
   const signals: NeedSignal[] = [];
-  const tools = niche.knownToolsToDetect.filter((tool) =>
-    allText.includes(tool.toLocaleLowerCase("en")),
-  );
+  const tools = niche.knownToolsToDetect.filter((tool) => {
+    const name = tool.toLocaleLowerCase("en");
+    return allText.includes(name) || rawHtml.includes(name.replace(/\s+/g, ""));
+  });
+  for (const feature of site.features) {
+    const label = `${feature[0].toUpperCase()}${feature.slice(1)}: ${site.evidence[feature] ?? "found"}`;
+    if (tools.length < 20) tools.push(label.slice(0, 120));
+  }
 
-  if (!matchTerm(allText, DIGITAL_WORKFLOW_TERMS)) {
+  if (
+    !site.thin &&
+    !site.features.size &&
+    !matchTerm(allText, DIGITAL_WORKFLOW_TERMS) &&
+    !matchTerm(rawHtml, DIGITAL_WORKFLOW_TERMS)
+  ) {
     addSignal(
       signals,
       "no_online_workflow_found",
@@ -209,7 +228,20 @@ function currentWebsiteSignals(niche: NicheDocument, facts: WebsiteFacts) {
   }
 
   for (const rule of niche.needSignalRules) {
-    if (!matchTerm(allText, rule.terms)) {
+    // A site we couldn't read properly can't be said to lack anything.
+    if (site.thin) break;
+    const feature = featureForRule(rule.key, rule.label);
+    if (feature && site.features.has(feature)) continue;
+    // Fine dining and steakhouses don't do online ordering; don't suggest it.
+    if (feature === "ordering" && site.upscaleDining) continue;
+    // Service menus and prices usually live inside the booking or ordering
+    // tool (Square, Booksy, Fresha, Uber Eats…), which we can't see into.
+    if (
+      /menu|price|pricing|service|treatment|rates/i.test(`${rule.key} ${rule.label}`) &&
+      (site.features.has("booking") || site.features.has("ordering"))
+    )
+      continue;
+    if (!matchTerm(allText, rule.terms) && !matchTerm(rawHtml, rule.terms)) {
       addSignal(
         signals,
         `missing_${rule.key}`,
@@ -290,6 +322,7 @@ export function analyzeLeadWebsite(
     contactName: namedContact?.name,
     contactRole: namedContact?.role,
     detectedTools: tools,
+    siteHighlights: extractHighlights(facts.pages, lead.companyName),
     needSignals: signals,
     score,
   };
@@ -308,6 +341,7 @@ export function analyzeLeadWithoutWebsite(
   ];
   return {
     detectedTools: [],
+    siteHighlights: [],
     needSignals: signals,
     score: scoreLead(lead, niche, signals),
   };

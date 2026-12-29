@@ -19,6 +19,7 @@ import {
 } from "@/lib/sending/time";
 import { recipientTimeZone } from "@/lib/sending/recipient-time";
 import { advanceWarmup } from "@/lib/sending/warmup";
+import { recheckDraftFinding, withdrawDraft } from "@/lib/drafts/recheck";
 import { EmailDraft } from "@/models/EmailDraft";
 import { Lead } from "@/models/Lead";
 import { SendingState } from "@/models/SendingState";
@@ -445,6 +446,15 @@ export async function runSendingAutomation(baseUrl: string): Promise<SendingResu
       leadId = draft.leadId.toString();
       if (await SentEmail.exists({ draftId: draft._id })) {
         return { status: "idle", reason: "draft_already_processed" };
+      }
+      // Never send a claim that isn't true: re-check older research first.
+      const recipientLead = await Lead.findById(draft.leadId);
+      if (recipientLead) {
+        const recheck = await recheckDraftFinding(draft, recipientLead);
+        if (!recheck.ok) {
+          await withdrawDraft(draft, recheck.reason);
+          return { status: "idle", reason: "finding_withdrawn" };
+        }
       }
     }
 

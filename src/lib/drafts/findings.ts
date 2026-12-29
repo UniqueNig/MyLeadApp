@@ -24,6 +24,7 @@ type Signal = { key: string; value: boolean; evidence?: string };
 type FindingLead = {
   companyName: string;
   city?: string;
+  niche?: string;
   needSignals: Signal[];
 };
 
@@ -38,13 +39,153 @@ function lowerFirst(text: string) {
 /** "the Novacare website" for short names, "your website" for long ones. */
 function siteOf(companyName: string) {
   const name = companyName.trim();
-  return name && name.split(/\s+/).length <= 4 ? `the ${name} website` : "your website";
+  const bare = name.replace(/^the\s+/i, "");
+  return bare && bare.split(/\s+/).length <= 4 ? `the ${bare} website` : "your website";
 }
 
-export function describeFinding(signal: Signal, companyName: string): Finding {
+/** A stable number for a business, so its wording is varied but repeatable. */
+export function seedFor(text: string) {
+  let hash = 2166136261;
+  for (const char of text.toLocaleLowerCase("en")) {
+    hash ^= char.codePointAt(0) ?? 0;
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+/** One item from a list, chosen by the seed and a salt for each slot. */
+export function pick<T>(items: readonly T[], seed: number, salt = 0): T {
+  return items[((seed + Math.imul(salt + 1, 2654435761)) >>> 0) % items.length] ?? items[0];
+}
+
+type Kind =
+  | "restaurant"
+  | "salon"
+  | "clinic"
+  | "fitness"
+  | "hotel"
+  | "trades"
+  | "professional"
+  | "school"
+  | "realestate"
+  | "general";
+
+function kindOf(niche?: string): Kind {
+  const text = (niche ?? "").toLocaleLowerCase("en");
+  if (/restaurant|cafe|café|food|bar|bakery|catering/.test(text)) return "restaurant";
+  if (/salon|spa|beauty|barber|nail|hair|lash|brow/.test(text)) return "salon";
+  if (/clinic|dental|dentist|health|medical|physio|vet|pharmacy|optician/.test(text)) return "clinic";
+  if (/fitness|gym|yoga|pilates|studio|martial|dance/.test(text)) return "fitness";
+  if (/travel|hotel|hospitality|guest|lodge|tour/.test(text)) return "hotel";
+  if (/construction|trade|plumb|electric|roof|clean|repair|garden|landscap/.test(text)) return "trades";
+  if (/law|legal|account|tax|consult|agency/.test(text)) return "professional";
+  if (/school|tutor|education|academy|training/.test(text)) return "school";
+  if (/real estate|property|realtor|letting/.test(text)) return "realestate";
+  return "general";
+}
+
+type Topic = "booking" | "reservations" | "ordering" | "quote" | "other";
+
+function topicOf(text: string): Topic {
+  const lower = text.toLocaleLowerCase("en");
+  if (/order|deliver|takeaway|pick\s?up|shop|store/.test(lower)) return "ordering";
+  if (/reserv|table/.test(lower)) return "reservations";
+  if (/book|appoint|schedul|class|session|consult|enrol/.test(lower)) return "booking";
+  if (/quote|estimate|enquir|request/.test(lower)) return "quote";
+  return "other";
+}
+
+/** Why a missing way to book or order matters, for this kind of business. */
+const ACTION_IMPACT: Record<Kind, Partial<Record<Topic, string[]>>> = {
+  restaurant: {
+    reservations: [
+      "People choosing where to eat tonight often pick the place they can book in a few taps.",
+      "A lot of table decisions happen late in the evening, when nobody is free to answer the phone.",
+    ],
+    booking: [
+      "People choosing where to eat tonight often pick the place they can book in a few taps.",
+    ],
+    ordering: [
+      "People who want takeaway tonight usually order from the place that lets them do it in a few taps.",
+      "When ordering means a phone call, busy evenings can mean missed orders.",
+    ],
+  },
+  salon: {
+    booking: [
+      "Many clients decide to book in the evening, when the salon is closed, and go with whoever lets them book there and then.",
+      "New clients often book on impulse from their phone, and a call can be one step too many.",
+    ],
+  },
+  clinic: {
+    booking: [
+      "Patients who can’t book outside opening hours often wait, or call another practice.",
+      "Booking by phone means patients have to catch you while the front desk is free.",
+    ],
+  },
+  fitness: {
+    booking: [
+      "People who can’t grab a class spot from their phone often don’t come back to try again.",
+      "A new member’s first booking is easiest when it takes a minute on their phone.",
+    ],
+  },
+  hotel: {
+    reservations: [
+      "Guests who can’t check dates and book direct often book through a site that takes a commission.",
+    ],
+    booking: [
+      "Guests who can’t check dates and book direct often book through a site that takes a commission.",
+    ],
+  },
+  trades: {
+    quote: [
+      "People with a job to get done usually go with whoever lets them send the details first.",
+      "Most people asking for a quote contact two or three businesses and go with the first clear answer.",
+    ],
+    booking: [
+      "People with a job to get done usually go with whoever lets them book first.",
+    ],
+  },
+  professional: {
+    booking: [
+      "New clients often get in touch after hours, when nobody is there to answer.",
+    ],
+    quote: [
+      "New clients often get in touch after hours, when nobody is there to answer.",
+    ],
+  },
+  school: {
+    booking: [
+      "Parents usually look into this in the evening, after work, when the office is closed.",
+    ],
+  },
+  realestate: {
+    booking: [
+      "Buyers and renters often want to book a viewing straight away, while they’re still looking.",
+    ],
+  },
+  general: {},
+};
+
+const GENERAL_ACTION_IMPACT = [
+  "Customers may have to call or visit instead, and some may give up.",
+  "That leaves customers calling during opening hours, and some won’t.",
+];
+
+function actionImpact(kind: Kind, topic: Topic, seed: number) {
+  const options = ACTION_IMPACT[kind][topic] ?? ACTION_IMPACT[kind].booking ?? GENERAL_ACTION_IMPACT;
+  return pick(options, seed, 1);
+}
+
+export function describeFinding(
+  signal: Signal,
+  companyName: string,
+  niche?: string,
+): Finding {
   const evidence = signal.evidence?.trim() ?? "";
   const site = siteOf(companyName);
   const Site = capitalise(site);
+  const seed = seedFor(companyName);
+  const kind = kindOf(niche);
 
   if (signal.key.startsWith("missing_")) {
     const rawLabel = evidence.match(/^No visible signs of (.+?) were found/i)?.[1];
@@ -56,12 +197,29 @@ export function describeFinding(signal: Signal, companyName: string): Finding {
           : rawLabel,
         6,
       );
+      const topic = topicOf(label);
       return {
         key: signal.key,
-        observation: `I couldn’t find any ${label} on ${site}.`,
-        impact: "Customers may have to call or visit instead, and some may give up.",
+        // Asking leaves room to be wrong without sounding careless.
+        observation: pick(
+          [
+            `I couldn’t find ${label} on ${site}. Have I missed it?`,
+            `I looked for ${label} on ${site} and couldn’t see any. Did I miss it?`,
+            `I couldn’t spot ${label} on ${site}, unless I missed it.`,
+          ],
+          seed,
+          2,
+        ),
+        impact:
+          topic === "other"
+            ? pick(GENERAL_ACTION_IMPACT, seed, 1)
+            : actionImpact(kind, topic, seed),
         idea: `${label} on your website`,
-        offer: `a sample page showing ${label}`,
+        offer: pick(
+          [`a sample page showing ${label}`, `a quick mock-up of ${label} for your site`],
+          seed,
+          3,
+        ),
         subject: capitalise(capWords(label, 6)),
       };
     }
@@ -71,30 +229,76 @@ export function describeFinding(signal: Signal, companyName: string): Finding {
     case "no_website":
       return {
         key: signal.key,
-        observation: `I couldn’t find a website for ${companyName.trim() || "your business"}.`,
-        impact:
-          "Many people now look a business up online before they visit, so they may choose one they can find.",
+        observation: pick(
+          [
+            `I couldn’t find a website for ${companyName.trim() || "your business"}.`,
+            `I searched for ${companyName.trim() || "your business"} online and couldn’t find a website.`,
+          ],
+          seed,
+          2,
+        ),
+        impact: pick(
+          [
+            "Many people now look a business up online before they visit, so they may choose one they can find.",
+            "When people search for a business like yours, the ones with a website are the ones they find first.",
+          ],
+          seed,
+          1,
+        ),
         idea: "a simple website where people can see your services and reach you",
-        offer: "a sample homepage",
-        subject: "Helping people find you online",
+        offer: pick(["a sample homepage", "a one-page sample website"], seed, 3),
+        subject: pick(["Helping people find you online", "A website for your business"], seed, 4),
       };
-    case "no_online_workflow_found":
+    case "no_online_workflow_found": {
+      const topic: Topic =
+        kind === "restaurant" ? "reservations" : kind === "trades" ? "quote" : "booking";
+      const action =
+        kind === "restaurant"
+          ? "book a table or order"
+          : kind === "trades" || kind === "professional"
+            ? "ask for a quote or book a visit"
+            : "book";
       return {
         key: signal.key,
-        observation: `I couldn’t see a way to book, order, or ask for a quote on ${site}.`,
-        impact: "That can mean more calls for your staff, and some people may give up.",
+        observation: pick(
+          [
+            `I couldn’t see a way to ${action} online on ${site}. Have I missed it?`,
+            `I looked for a way to ${action} online on ${site} and couldn’t find one. Did I miss it?`,
+          ],
+          seed,
+          2,
+        ),
+        impact: actionImpact(kind, topic, seed),
         idea: "an online booking and request form that sends each one straight to you",
-        offer: "a sample booking and request page",
-        subject: "Taking bookings online",
+        offer: pick(
+          ["a sample booking and request page", "a quick mock-up of an online booking page"],
+          seed,
+          3,
+        ),
+        subject: kind === "restaurant" ? "Taking table bookings online" : "Taking bookings online",
       };
+    }
     case "no_mobile_viewport":
       return {
         key: signal.key,
-        observation: `${Site} doesn’t fit well on phone screens.`,
-        impact:
-          "Most visitors browse on their phones, so reading it or contacting you can be hard.",
+        observation: pick(
+          [
+            `${Site} doesn’t fit well on phone screens.`,
+            `On my phone, ${site} didn’t fit the screen properly.`,
+          ],
+          seed,
+          2,
+        ),
+        impact: pick(
+          [
+            "Most visitors browse on their phones, so reading it or contacting you can be hard.",
+            "Most people will see it on a phone first, and a page they have to zoom into is easy to leave.",
+          ],
+          seed,
+          1,
+        ),
         idea: "a version of your site that works properly on phones",
-        offer: "a sample homepage that fits phones",
+        offer: pick(["a sample homepage that fits phones", "a phone-friendly version of your homepage"], seed, 3),
         subject: "Your website on phones",
       };
     case "manual_process_language": {
@@ -118,9 +322,16 @@ export function describeFinding(signal: Signal, companyName: string): Finding {
         observation: year
           ? `${Site} still shows ${year} in its footer.`
           : `Parts of ${site} look like they haven’t been updated in a while.`,
-        impact: "Visitors can take that as a sign the details may be out of date.",
+        impact: pick(
+          [
+            "Visitors can take that as a sign the details may be out of date.",
+            "Some visitors read an old date as a sign the business may have closed.",
+          ],
+          seed,
+          1,
+        ),
         idea: "a refreshed site with current details and easy contact options",
-        offer: "a sample of a fresh homepage",
+        offer: pick(["a sample of a fresh homepage", "a refreshed version of your homepage"], seed, 3),
         subject: "A quick website refresh",
       };
     }
@@ -136,10 +347,17 @@ export function describeFinding(signal: Signal, companyName: string): Finding {
     case "slow_website":
       return {
         key: signal.key,
-        observation: `${Site} took several seconds to load when I visited.`,
+        observation: pick(
+          [
+            `${Site} took several seconds to load when I visited.`,
+            `When I opened ${site}, it took several seconds to load.`,
+          ],
+          seed,
+          2,
+        ),
         impact: "Many visitors leave before a slow page finishes opening.",
         idea: "making the site load faster",
-        offer: "a faster sample homepage",
+        offer: pick(["a faster sample homepage", "a quick sample of a faster homepage"], seed, 3),
         subject: "Speeding up your website",
       };
     default:
@@ -169,7 +387,7 @@ export function leadFinding(
   const signal = usable.length
     ? usable[Math.abs(variant) % usable.length]
     : strongestSignal(lead.needSignals);
-  if (signal) return describeFinding(signal, lead.companyName);
+  if (signal) return describeFinding(signal, lead.companyName, lead.niche);
 
   const idea = fallbackIdea?.trim()
     ? lowerFirst(fallbackIdea.trim().replace(/[.!?]+$/, ""))

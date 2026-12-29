@@ -13,9 +13,9 @@ export const REPLY_KIND_LABELS: Record<ReplyKind, string> = {
 };
 
 const NEGATIVE =
-  /\b(no,? thanks?|no thank you|not interested|unsubscribe|remove (me|us)|stop (emailing|contacting)|don'?t (email|contact))\b/i;
+  /\b(no,? thanks?|no thank you|not interested|unsubscribe|remove (me|us)|stop (emailing|contacting)|don['’]?t (email|contact))\b/i;
 const POSITIVE =
-  /\b(yes|yeah|yep|sure|ok(ay)?|interested|please send|send (it|the outline|me|us)|go ahead|sounds good|tell me more|would like|let'?s talk|happy to)\b/i;
+  /\b(yes|yeah|yep|sure|ok(ay)?|interested|please send|send (it|the outline|me|us)|go ahead|sounds good|tell me more|would like|let['’]?s talk|happy to)\b/i;
 
 /** What the prospect said, judged from the start of their own message. */
 export function classifyReply(text: string): ReplyKind {

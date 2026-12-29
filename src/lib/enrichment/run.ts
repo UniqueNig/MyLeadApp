@@ -28,6 +28,7 @@ export async function enrichLeadDocument(lead: LeadDocument) {
   lead.set({
     websiteSnapshot: enrichment.websiteSnapshot,
     detectedTools: enrichment.detectedTools,
+    siteHighlights: enrichment.siteHighlights,
     needSignals: enrichment.needSignals,
     score: enrichment.score,
     enrichedAt: new Date(),
